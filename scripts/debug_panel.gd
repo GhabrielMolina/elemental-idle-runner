@@ -86,7 +86,7 @@ func build_interface() -> void:
 	reset_progress_button.text = "Zerar progresso"
 	reset_confirmation = ConfirmationDialog.new()
 	reset_confirmation.title = "Zerar todo o progresso?"
-	reset_confirmation.dialog_text = "Essa acao apagará niveis, XP, recursos, compras e fases desbloqueadas. O jogo voltara ao estado inicial."
+	reset_confirmation.dialog_text = "Essa acao apagará niveis, XP, recursos, evoluções e waves desbloqueadas. O jogo voltara ao estado inicial."
 	reset_confirmation.ok_button_text = "Confirmar e zerar"
 	reset_confirmation.cancel_button_text = "Cancelar"
 	reset_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS

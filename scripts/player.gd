@@ -4,8 +4,11 @@ signal health_changed(current: int, maximum: int)
 signal died
 signal xp_changed(xp: int, level: int)
 signal leveled_up(level: int, unlocked_element: String)
+# Um evento por transacao: nivel, XP disponivel e melhorias ja estao consistentes.
+signal progression_changed
 
 const UpgradeCatalog := preload("res://scripts/upgrade_catalog.gd")
+const ELEMENT_COLORS := {"Fogo": Color("#ef654f"), "Agua": Color("#4bbbd8"), "Terra": Color("#c8925f"), "Ar": Color("#a6dfe8")}
 
 @export var max_health := 100
 @export var attack_range := 330.0
@@ -27,7 +30,9 @@ const UpgradeCatalog := preload("res://scripts/upgrade_catalog.gd")
 @export var water_slow_factor := 0.45
 @export var water_slow_duration := 2.0
 @export var earth_stun_duration := 1.0
-@export var air_push_distance := 70.0
+# A recarga tambem escala esta distancia: Ar controla sem manter a horda
+# recuando indefinidamente mesmo com a evolucao geral de recarga no maximo.
+@export var air_push_distance := 18.0
 # Atacante -> elementos de inimigo que ele vence (separados por virgula). Sem vantagem o dano e normal.
 @export var element_advantages: Dictionary[String, String] = {"Agua": "Fogo,Terra", "Fogo": "Ar", "Ar": "Agua", "Terra": "Fogo"}
 @export var advantage_multiplier_min := 1.25
@@ -41,6 +46,8 @@ var fire_timer := 0.0
 var air_timer := 0.0
 var water_timer := 0.0
 var earth_timer := 0.0
+# Cadencia do ultimo ataque: alternar elementos nao pode cancelar a recarga.
+var action_timer := 0.0
 var damage_bonus := false
 var element_xp: Dictionary[String, int] = {"Fogo": 0, "Agua": 0, "Terra": 0, "Ar": 0}
 var upgrade_levels: Dictionary[String, int] = {}
@@ -58,6 +65,7 @@ var damage_active := false
 var dead := false
 
 func _ready() -> void:
+	max_health = maxi(1, max_health)
 	health = max_health
 	base_sprite_scale = sprite.scale
 	base_sprite_position = sprite.position
@@ -66,6 +74,7 @@ func _ready() -> void:
 	queue_redraw()
 
 func _process(delta: float) -> void:
+	action_timer = maxf(0.0, action_timer - delta)
 	fire_timer = maxf(0.0, fire_timer - delta)
 	air_timer = maxf(0.0, air_timer - delta)
 	water_timer = maxf(0.0, water_timer - delta)
@@ -101,7 +110,7 @@ func get_element_unlock_level(element: String) -> int:
 	return element_unlock_levels.get(element, 1)
 
 func is_element_unlocked(element: String) -> bool:
-	return level >= get_element_unlock_level(element)
+	return element_unlock_levels.has(element) and level >= get_element_unlock_level(element)
 
 func get_element_unlocked_at(target_level: int) -> String:
 	for element in element_unlock_levels:
@@ -109,19 +118,63 @@ func get_element_unlocked_at(target_level: int) -> String:
 			return element
 	return ""
 
+# O XP de nivel e acumulado, nunca gasto; o XP elemental financia a evolucao.
+# Ambos sao creditados ANTES de emitir sinais para HUD, tutorial e salvamento.
+func grant_experience(element: String, amount: int) -> void:
+	if amount <= 0:
+		return
+	if element_xp.has(element):
+		element_xp[element] += amount
+	var gained_levels := apply_level_xp(amount)
+	notify_progression_changed(gained_levels)
+
 func add_xp(amount: int) -> int:
 	if is_max_level() or amount <= 0:
 		return 0
-	xp += amount
+	var previous_xp := xp
+	var gained_levels := apply_level_xp(amount)
+	notify_progression_changed(gained_levels)
+	return xp - previous_xp
+
+func apply_level_xp(amount: int) -> Array[int]:
+	var gained_levels: Array[int] = []
+	if amount <= 0 or is_max_level():
+		return gained_levels
+	var maximum_xp: int = level_xp_thresholds.back() if not level_xp_thresholds.is_empty() else 0
+	xp = mini(xp + amount, maximum_xp)
 	while not is_max_level() and xp >= get_next_level_xp():
 		level += 1
-		leveled_up.emit(level, get_element_unlocked_at(level))
+		gained_levels.append(level)
+	return gained_levels
+
+func notify_progression_changed(gained_levels: Array[int]) -> void:
 	xp_changed.emit(xp, level)
-	return amount
+	for gained_level in gained_levels:
+		leveled_up.emit(gained_level, get_element_unlocked_at(gained_level))
+	progression_changed.emit()
 
 func add_element_xp(element: String, amount: int) -> void:
 	if element_xp.has(element) and amount > 0:
 		element_xp[element] += amount
+		progression_changed.emit()
+
+# Normaliza saves antigos: o nivel sempre corresponde ao XP acumulado.
+# Nao emite sinais enquanto o Main ainda esta construindo a interface.
+func normalize_progress() -> void:
+	var maximum_xp: int = level_xp_thresholds.back() if not level_xp_thresholds.is_empty() else 0
+	xp = clampi(xp, 0, maximum_xp)
+	level = 1
+	while not is_max_level() and xp >= get_next_level_xp():
+		level += 1
+	for element in element_xp:
+		element_xp[element] = maxi(0, element_xp[element])
+	for id in upgrade_levels.keys():
+		if not UpgradeCatalog.UPGRADES.has(id):
+			upgrade_levels.erase(id)
+		else:
+			upgrade_levels[id] = clampi(upgrade_levels[id], 0, UpgradeCatalog.MAX_LEVEL)
+	if not is_element_unlocked(selected_element):
+		selected_element = "Fogo"
 
 func get_element_xp(element: String) -> int:
 	return element_xp.get(element, 0)
@@ -172,6 +225,7 @@ func purchase(id: String) -> bool:
 	else:
 		element_xp[element] -= cost
 	upgrade_levels[id] = get_upgrade_level(id) + 1
+	progression_changed.emit()
 	return true
 
 # Melhorias gerais: desconta primeiro do elemento com mais XP.
@@ -222,10 +276,11 @@ func reset_progress() -> void:
 	if not is_element_unlocked(selected_element):
 		selected_element = "Fogo"
 	xp_changed.emit(xp, level)
+	progression_changed.emit()
 	queue_redraw()
 
 func is_attack_ready() -> bool:
-	return get_cooldown_remaining(selected_element) <= 0.0
+	return not dead and health > 0 and get_cooldown_remaining(selected_element) <= 0.0
 
 func get_attack_damage() -> int:
 	var damage := fire_damage
@@ -245,24 +300,39 @@ func get_attack_range() -> float:
 		"Ar": base_range = air_range
 	return base_range * (1.0 + get_upgrade_percent("geral_alcance", "range_pct"))
 
+func get_cooldown_multiplier() -> float:
+	return clampf(1.0 - get_upgrade_percent("geral_recarga", "cooldown_pct"), 0.1, 1.0)
+
+func get_air_push_distance() -> float:
+	return maxf(0.0, air_push_distance) * get_cooldown_multiplier()
+
 func register_attack() -> void:
-	var cooldown_multiplier := 1.0 - get_upgrade_percent("geral_recarga", "cooldown_pct")
+	if not is_attack_ready():
+		return
+	var cooldown_multiplier := get_cooldown_multiplier()
+	var base_cooldown := fire_cooldown
 	match selected_element:
-		"Fogo": fire_timer = fire_cooldown * cooldown_multiplier
-		"Agua": water_timer = water_cooldown * cooldown_multiplier
-		"Terra": earth_timer = earth_cooldown * cooldown_multiplier
-		"Ar": air_timer = air_cooldown * cooldown_multiplier
+		"Agua": base_cooldown = water_cooldown
+		"Terra": base_cooldown = earth_cooldown
+		"Ar": base_cooldown = air_cooldown
+	action_timer = maxf(0.1, base_cooldown * cooldown_multiplier)
+	match selected_element:
+		"Fogo": fire_timer = action_timer
+		"Agua": water_timer = action_timer
+		"Terra": earth_timer = action_timer
+		"Ar": air_timer = action_timer
 	play_attack_feedback()
 
 func get_cooldown_remaining(element: String) -> float:
+	var element_timer := fire_timer
 	match element:
-		"Agua": return water_timer
-		"Terra": return earth_timer
-		"Ar": return air_timer
-	return fire_timer
+		"Agua": element_timer = water_timer
+		"Terra": element_timer = earth_timer
+		"Ar": element_timer = air_timer
+	return maxf(action_timer, element_timer)
 
 func take_damage(amount: int) -> void:
-	if health <= 0:
+	if dead or health <= 0 or amount <= 0:
 		return
 	health = maxi(0, health - amount)
 	play_damage_feedback()
@@ -280,6 +350,9 @@ func take_damage(amount: int) -> void:
 		died.emit()
 
 func play_attack_feedback() -> void:
+	if damage_tween and damage_tween.is_valid():
+		damage_tween.kill()
+	sprite.modulate = Color.WHITE
 	if attack_tween and attack_tween.is_valid():
 		attack_tween.kill()
 	attack_active = true
@@ -344,6 +417,7 @@ func setup_health_bar() -> void:
 	health_bar.add_theme_stylebox_override("fill", fill)
 
 func update_health_bar() -> void:
+	health_bar.max_value = maxi(1, max_health)
 	health_bar.value = health
 	var fill := health_bar.get_theme_stylebox("fill") as StyleBoxFlat
 	if fill == null:
@@ -351,13 +425,22 @@ func update_health_bar() -> void:
 	var health_ratio := float(health) / float(max_health)
 	fill.bg_color = Color("#68c17d") if health_ratio > 0.5 else (Color("#e5bd58") if health_ratio > 0.25 else Color("#df6255"))
 
+# Reinicia apenas o combate; morte e troca de wave preservam toda a evolucao.
 func reset() -> void:
-	health = max_health
-	selected_element = "Fogo"
+	if attack_tween and attack_tween.is_valid():
+		attack_tween.kill()
+	if damage_tween and damage_tween.is_valid():
+		damage_tween.kill()
+	attack_active = false
+	damage_active = false
+	health = maxi(1, max_health)
+	if not is_element_unlocked(selected_element):
+		selected_element = "Fogo"
 	fire_timer = 0.0
 	air_timer = 0.0
 	water_timer = 0.0
 	earth_timer = 0.0
+	action_timer = 0.0
 	damage_bonus = false
 	dead = false
 	set_process(true)
@@ -371,3 +454,14 @@ func reset() -> void:
 	leg_right.rotation = 0.0
 	health_changed.emit(health, max_health)
 	queue_redraw()
+	xp_changed.emit(xp, level)
+
+func _draw() -> void:
+	var color: Color = ELEMENT_COLORS.get(selected_element, Color.WHITE)
+	draw_ellipse_shadow()
+	draw_arc(Vector2(0, 0), 27.0, PI * 0.1, PI * 0.9, 20, color, 2.0, true)
+
+func draw_ellipse_shadow() -> void:
+	draw_set_transform(Vector2(0, 3), 0.0, Vector2(1.0, 0.24))
+	draw_circle(Vector2.ZERO, 27.0, Color(0.05, 0.1, 0.15, 0.35))
+	draw_set_transform(Vector2.ZERO)

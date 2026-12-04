@@ -1,0 +1,348 @@
+{
+  "engine": "Godot 4.7.2.stable.official.ed1daf0bf",
+  "platform": "Linux headless",
+  "command": "python tests/run_tests.py --godot godot --balance",
+  "note": "Combat was checked for 21 scenarios; regression was rerun after UI lifecycle cleanup with 193 checks.",
+  "simulation": "fixed-fps 60; no collection, bonus or element swaps",
+  "regression": {
+    "checks": 193,
+    "failures": [],
+    "passed": true
+  },
+  "balance": {
+    "failed_expectations": [],
+    "passed": true,
+    "scenarios": [
+      {
+        "contact_hits": 0,
+        "ending_elemental_xp": 107,
+        "id": "wave_1_new",
+        "initial_xp": 0,
+        "kills": 8,
+        "level": 2,
+        "lowest_hp": 100,
+        "outcome": "cleared",
+        "seed": 7,
+        "simulation_seconds": 50.3,
+        "upgrades": {},
+        "wave": 1
+      },
+      {
+        "contact_hits": 0,
+        "ending_elemental_xp": 115,
+        "id": "wave_1_new",
+        "initial_xp": 0,
+        "kills": 8,
+        "level": 2,
+        "lowest_hp": 100,
+        "outcome": "cleared",
+        "seed": 42,
+        "simulation_seconds": 49.3,
+        "upgrades": {},
+        "wave": 1
+      },
+      {
+        "contact_hits": 0,
+        "ending_elemental_xp": 118,
+        "id": "wave_1_new",
+        "initial_xp": 0,
+        "kills": 8,
+        "level": 2,
+        "lowest_hp": 100,
+        "outcome": "cleared",
+        "seed": 2026,
+        "simulation_seconds": 50.22,
+        "upgrades": {},
+        "wave": 1
+      },
+      {
+        "contact_hits": 3,
+        "ending_elemental_xp": 267,
+        "id": "wave_2_no_evolution",
+        "initial_xp": 112,
+        "kills": 10,
+        "level": 3,
+        "lowest_hp": 70,
+        "outcome": "cleared",
+        "seed": 7,
+        "simulation_seconds": 82.92,
+        "upgrades": {},
+        "wave": 2
+      },
+      {
+        "contact_hits": 3,
+        "ending_elemental_xp": 278,
+        "id": "wave_2_no_evolution",
+        "initial_xp": 112,
+        "kills": 10,
+        "level": 3,
+        "lowest_hp": 70,
+        "outcome": "cleared",
+        "seed": 42,
+        "simulation_seconds": 81.55,
+        "upgrades": {},
+        "wave": 2
+      },
+      {
+        "contact_hits": 2,
+        "ending_elemental_xp": 279,
+        "id": "wave_2_no_evolution",
+        "initial_xp": 112,
+        "kills": 10,
+        "level": 3,
+        "lowest_hp": 80,
+        "outcome": "cleared",
+        "seed": 2026,
+        "simulation_seconds": 75.22,
+        "upgrades": {},
+        "wave": 2
+      },
+      {
+        "contact_hits": 0,
+        "ending_elemental_xp": 164,
+        "id": "wave_2_evolved",
+        "initial_xp": 112,
+        "kills": 10,
+        "level": 3,
+        "lowest_hp": 100,
+        "outcome": "cleared",
+        "seed": 7,
+        "simulation_seconds": 56.12,
+        "upgrades": {
+          "fogo_multiplo": 1,
+          "fogo_queimadura": 1
+        },
+        "wave": 2
+      },
+      {
+        "contact_hits": 0,
+        "ending_elemental_xp": 172,
+        "id": "wave_2_evolved",
+        "initial_xp": 112,
+        "kills": 10,
+        "level": 3,
+        "lowest_hp": 100,
+        "outcome": "cleared",
+        "seed": 42,
+        "simulation_seconds": 54.53,
+        "upgrades": {
+          "fogo_multiplo": 1,
+          "fogo_queimadura": 1
+        },
+        "wave": 2
+      },
+      {
+        "contact_hits": 0,
+        "ending_elemental_xp": 182,
+        "id": "wave_2_evolved",
+        "initial_xp": 112,
+        "kills": 10,
+        "level": 3,
+        "lowest_hp": 100,
+        "outcome": "cleared",
+        "seed": 2026,
+        "simulation_seconds": 55.82,
+        "upgrades": {
+          "fogo_multiplo": 1,
+          "fogo_queimadura": 1
+        },
+        "wave": 2
+      },
+      {
+        "contact_hits": 9,
+        "ending_elemental_xp": 290,
+        "id": "wave_3_no_evolution",
+        "initial_xp": 272,
+        "kills": 1,
+        "level": 3,
+        "lowest_hp": 0,
+        "outcome": "defeated",
+        "seed": 7,
+        "simulation_seconds": 46.27,
+        "upgrades": {},
+        "wave": 3
+      },
+      {
+        "contact_hits": 9,
+        "ending_elemental_xp": 290,
+        "id": "wave_3_no_evolution",
+        "initial_xp": 272,
+        "kills": 1,
+        "level": 3,
+        "lowest_hp": 0,
+        "outcome": "defeated",
+        "seed": 42,
+        "simulation_seconds": 45.55,
+        "upgrades": {},
+        "wave": 3
+      },
+      {
+        "contact_hits": 9,
+        "ending_elemental_xp": 292,
+        "id": "wave_3_no_evolution",
+        "initial_xp": 272,
+        "kills": 1,
+        "level": 3,
+        "lowest_hp": 0,
+        "outcome": "defeated",
+        "seed": 2026,
+        "simulation_seconds": 47.07,
+        "upgrades": {},
+        "wave": 3
+      },
+      {
+        "contact_hits": 0,
+        "ending_elemental_xp": 377,
+        "id": "wave_3_evolved",
+        "initial_xp": 272,
+        "kills": 12,
+        "level": 5,
+        "lowest_hp": 100,
+        "outcome": "cleared",
+        "seed": 7,
+        "simulation_seconds": 51.13,
+        "upgrades": {
+          "fogo_multiplo": 1,
+          "fogo_queimadura": 1
+        },
+        "wave": 3
+      },
+      {
+        "contact_hits": 0,
+        "ending_elemental_xp": 387,
+        "id": "wave_3_evolved",
+        "initial_xp": 272,
+        "kills": 12,
+        "level": 5,
+        "lowest_hp": 100,
+        "outcome": "cleared",
+        "seed": 42,
+        "simulation_seconds": 49.38,
+        "upgrades": {
+          "fogo_multiplo": 1,
+          "fogo_queimadura": 1
+        },
+        "wave": 3
+      },
+      {
+        "contact_hits": 0,
+        "ending_elemental_xp": 397,
+        "id": "wave_3_evolved",
+        "initial_xp": 272,
+        "kills": 12,
+        "level": 5,
+        "lowest_hp": 100,
+        "outcome": "cleared",
+        "seed": 2026,
+        "simulation_seconds": 51.12,
+        "upgrades": {
+          "fogo_multiplo": 1,
+          "fogo_queimadura": 1
+        },
+        "wave": 3
+      },
+      {
+        "contact_hits": 7,
+        "ending_elemental_xp": 400,
+        "id": "wave_5_no_evolution",
+        "initial_xp": 400,
+        "kills": 0,
+        "level": 5,
+        "lowest_hp": 0,
+        "outcome": "defeated",
+        "seed": 7,
+        "simulation_seconds": 31.45,
+        "upgrades": {},
+        "wave": 5
+      },
+      {
+        "contact_hits": 7,
+        "ending_elemental_xp": 400,
+        "id": "wave_5_no_evolution",
+        "initial_xp": 400,
+        "kills": 0,
+        "level": 5,
+        "lowest_hp": 0,
+        "outcome": "defeated",
+        "seed": 42,
+        "simulation_seconds": 30.83,
+        "upgrades": {},
+        "wave": 5
+      },
+      {
+        "contact_hits": 7,
+        "ending_elemental_xp": 400,
+        "id": "wave_5_no_evolution",
+        "initial_xp": 400,
+        "kills": 0,
+        "level": 5,
+        "lowest_hp": 0,
+        "outcome": "defeated",
+        "seed": 2026,
+        "simulation_seconds": 31.22,
+        "upgrades": {},
+        "wave": 5
+      },
+      {
+        "contact_hits": 3,
+        "ending_elemental_xp": 738,
+        "id": "wave_5_evolved",
+        "initial_xp": 1000,
+        "kills": 16,
+        "level": 5,
+        "lowest_hp": 52,
+        "outcome": "cleared",
+        "seed": 7,
+        "simulation_seconds": 72.77,
+        "upgrades": {
+          "fogo_explosao": 1,
+          "fogo_multiplo": 2,
+          "fogo_queimadura": 2,
+          "geral_alcance": 1,
+          "geral_recarga": 1
+        },
+        "wave": 5
+      },
+      {
+        "contact_hits": 1,
+        "ending_elemental_xp": 752,
+        "id": "wave_5_evolved",
+        "initial_xp": 1000,
+        "kills": 16,
+        "level": 5,
+        "lowest_hp": 84,
+        "outcome": "cleared",
+        "seed": 42,
+        "simulation_seconds": 52.87,
+        "upgrades": {
+          "fogo_explosao": 1,
+          "fogo_multiplo": 2,
+          "fogo_queimadura": 2,
+          "geral_alcance": 1,
+          "geral_recarga": 1
+        },
+        "wave": 5
+      },
+      {
+        "contact_hits": 2,
+        "ending_elemental_xp": 753,
+        "id": "wave_5_evolved",
+        "initial_xp": 1000,
+        "kills": 16,
+        "level": 5,
+        "lowest_hp": 68,
+        "outcome": "cleared",
+        "seed": 2026,
+        "simulation_seconds": 62.15,
+        "upgrades": {
+          "fogo_explosao": 1,
+          "fogo_multiplo": 2,
+          "fogo_queimadura": 2,
+          "geral_alcance": 1,
+          "geral_recarga": 1
+        },
+        "wave": 5
+      }
+    ]
+  }
+}

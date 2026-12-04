@@ -6,7 +6,7 @@ Auto-battler 2D em esteira, desenvolvido em **Godot 4.7 / GDScript**. O Avatar a
 
 1. Abra `project.godot` no Godot **4.7.2** (versão usada na validação).
 2. Abra `scenes/Main.tscn` e pressione **F5**.
-3. Na primeira execução, leia as duas dicas iniciais. Os controles de XP, evolução, essências e waves estão disponíveis desde a Wave 1.
+3. Na primeira execução, acompanhe o tutorial por wave. A interface apresenta os controles gradualmente, conforme a sequência abaixo.
 
 A arena usa resolução lógica **960 × 540**, `canvas_items` e aspecto `keep`. Janelas maiores escalam a interface sem alterar distâncias de combate. Os SVGs originais de `assets/` foram preservados.
 
@@ -23,7 +23,21 @@ A arena usa resolução lógica **960 × 540**, `canvas_items` e aspecto `keep`.
 | **Farmar / Progredir** | Repetir a wave concluída ou avançar automaticamente. |
 | **F1** | Abrir/fechar ferramentas de teste. |
 
-Trocar elementos preserva a recarga do ataque em andamento. Manter uma tecla pressionada não dispara ataques adicionais. Os rótulos e as cores base de E/Q permanecem fixos; a linha abaixo informa proximidade, cargas e duração do bônus.
+Trocar elementos preserva a recarga do ataque em andamento. Manter uma tecla pressionada não dispara ataques adicionais. Os rótulos e as cores base de E/Q permanecem fixos; indicadores visuais e contadores curtos mostram o estado. A HUD usa ícones e barras, com explicações ao passar o mouse sobre os controles. O painel F1 aparece acima da HUD e permanece acessível durante a pausa.
+
+### Tutorial progressivo
+
+| Momento | Apresentação |
+|---|---|
+| Wave 1 | Boas-vindas, combate automático e Fogo. |
+| Wave 2 | Painéis de XP e progresso da wave. |
+| Primeira derrota | Evolução de XP; a dica aparece ao tentar novamente. |
+| Wave 3 | Evolução de XP, caso ainda não tenha sido apresentada, e essências com E/Q. |
+| Wave 4 | Modo Farmar/Progredir e navegação entre waves desbloqueadas. |
+
+Os elementos continuam sendo liberados por nível. Saves com o tutorial concluído mantêm os controles disponíveis. **F1 → Zerar progresso** também apaga as etapas vistas e restaura essa sequência desde a Wave 1; **Reiniciar partida** preserva o tutorial já aprendido.
+
+Se uma dica de dificuldade levar ao farm antes da Wave 4, o botão **Retomar avanço** permite sair da repetição e continuar a jornada. A apresentação completa dos controles de estratégia permanece na Wave 4.
 
 ## XP, evolução e essências
 
@@ -53,7 +67,7 @@ A derrota oferece **Tentar novamente**, **Voltar e farmar** e **Evolução de XP
 | 4 | Templo do Ar / Ar | 14 | 148 | 49 | 14 | 4 | 18–22 |
 | 5 | Santuário do Equilíbrio / mistos | 16 | 205 | 52 | 16 | 4 | 20–24 |
 
-Espaçamento: 150 px. Intervalo entre grupos: 10–11 s na Wave 1; 9–10 s nas demais. O primeiro grupo aparece após 1,2 s. Essências surgem a cada 6 s, com a primeira em 2,5 s.
+Espaçamento: 150 px. Intervalo entre grupos: 10–11 s na Wave 1; 9–10 s nas demais. O primeiro grupo aparece após 1,2 s. Após a apresentação das essências pelo tutorial, elas surgem a cada 6 s, com a primeira em 2,5 s do início da wave.
 
 A cada ciclo completo, a meta aumenta em duas eliminações por região; velocidade aumenta 1,5 px/s (limite 64) e dano de contato aumenta 2. O incremento de HP por ciclo é `último_HP - primeiro_HP + round(primeiro_HP * crescimento)`: com os valores atuais, +179 HP. A Wave 6 começa com 223 HP, sem regressão para a dificuldade inicial.
 
@@ -67,7 +81,7 @@ Selecione **Main** em `scenes/Main.tscn`:
 
 Selecione **Player** para danos, alcances, recargas, vida, limiares e desbloqueios. Os custos e efeitos dos cards ficam em `scripts/upgrade_catalog.gd`.
 
-A HUD é criada por código, seguindo a arquitetura original. Para inspecioná-la durante a execução, use a árvore **Remote → Main → HUD → Interface**. As instruções completas de cenas, diagnóstico e checklist estão em [docs/IMPLEMENTACAO_FINAL.md](docs/IMPLEMENTACAO_FINAL.md).
+A HUD é criada por código, seguindo a arquitetura original. Para inspecioná-la durante a execução, use a árvore **Remote → Main → HUD → Interface**. O debug fica em **Remote → Main → DebugLayer → DebugPanel**; confira **Layer = 20** em `DebugLayer`. As instruções completas de cenas, diagnóstico e checklist estão em [docs/IMPLEMENTACAO_FINAL.md](docs/IMPLEMENTACAO_FINAL.md).
 
 ## Testes reproduzíveis
 
@@ -96,7 +110,7 @@ O save continua em `user://progress.cfg`, usando `ConfigFile`. A versão 2 acres
 | `scripts/enemy.gd` | Movimento, dano, status, morte e identificação elemental. |
 | `scripts/projectile.gd`, `scripts/tornado.gd` | Impactos únicos, inclusive em frames longos. |
 | `scripts/shop_panel.gd` | Painel visual de Evolução de XP. Caminho interno mantido para compatibilidade. |
-| `scripts/tutorial_panel.gd` | Dicas iniciais, pausas e migração de tutorial. |
+| `scripts/tutorial_panel.gd` | Tutorial por wave, revelação gradual da HUD, pausas e persistência das etapas. |
 | `scripts/ui_theme.gd` | Estilos, cores e barras compartilhados da HUD. |
 
 **F1 → Zerar progresso** é a única ação que apaga XP e evoluções, após confirmação. **Reiniciar partida** volta à Wave 1 mantendo a progressão.

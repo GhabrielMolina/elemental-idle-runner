@@ -42,6 +42,7 @@ const LEVEL_ICON := preload("res://assets/ui/level.svg")
 const WAVE_ICON := preload("res://assets/ui/wave.svg")
 const CYCLE_ICON := preload("res://assets/ui/cycle.svg")
 const HELP_ICON := preload("res://assets/ui/help.svg")
+const ESSENCE_ICON := preload("res://assets/items/essence.svg")
 
 @onready var player: Node2D = $Player
 @onready var background: Sprite2D = $Background
@@ -121,7 +122,6 @@ var wave_progress: ProgressBar
 var element_label: Label
 var cooldown_label: Label
 var bonus_label: Label
-var command_label: Label
 var advantage_label: Label
 var defeat_overlay: PanelContainer
 var defeat_label: Label
@@ -150,10 +150,16 @@ var overlay_secondary_button: Button
 var overlay_art: TextureRect
 var overlay_scroll: ScrollContainer
 var debug_panel: PanelContainer
+var debug_layer: CanvasLayer
+var debug_button: Button
 var shop_panel: PanelContainer
 var tutorial_panel: PanelContainer
 var hud_layer: CanvasLayer
 var progress_panel: PanelContainer
+var actions_panel: PanelContainer
+var element_xp_icon: TextureRect
+var bonus_duration_bar: ProgressBar
+var bonus_charge_bars: Array[ProgressBar] = []
 var element_bar: PanelContainer
 var transition_rect: ColorRect
 var transition_tween: Tween
@@ -176,15 +182,21 @@ func _ready() -> void:
 	tutorial_panel = TUTORIAL_SCENE.instantiate()
 	load_progress()
 	build_hud()
+	# CanvasLayer define a ordem entre telas; z_index sozinho não supera a HUD.
+	debug_layer = CanvasLayer.new()
+	debug_layer.name = "DebugLayer"
+	debug_layer.layer = 20
+	add_child(debug_layer)
+	debug_button.reparent(debug_layer)
 	debug_panel = DEBUG_SCENE.instantiate()
-	add_child(debug_panel)
+	debug_layer.add_child(debug_panel)
 	debug_panel.position = Vector2(682, 8)
 	debug_panel.custom_minimum_size = Vector2(270, 524)
 	debug_panel.size = Vector2(270, 524)
 	debug_panel.clip_contents = true
-	debug_panel.z_index = 50
 	debug_panel.theme = hud_root.theme
 	debug_panel.setup(self)
+	debug_button.pressed.connect(debug_panel.toggle)
 	shop_panel = SHOP_SCENE.instantiate()
 	hud_layer.add_child(shop_panel)
 	shop_panel.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -220,7 +232,7 @@ func _process(delta: float) -> void:
 	if enemy_timer <= 0.0 and wave_spawned_count < get_current_wave_total():
 		spawn_enemy_group()
 		enemy_timer = get_next_spawn_interval()
-	if essence_timer <= 0.0:
+	if essence_timer <= 0.0 and is_hud_feature_visible("essencias"):
 		spawn_essence()
 		essence_timer = maxf(1.0, essence_spawn_interval)
 	move_entities_and_resolve_contacts()
@@ -631,16 +643,19 @@ func debug_skip_tutorial() -> void:
 	update_hud()
 
 func reset_all_progress() -> void:
-	# Antes de fechar a loja, para nenhuma dica pendente abrir no meio do reset.
+	# Fechar os painéis pode restaurar uma pausa antiga ou tentar abrir outra dica.
+	# Suspenda a campanha antes e só então estabeleça o estado inicial.
+	save_suspended = true
+	campaign_started = false
+	if is_instance_valid(shop_panel):
+		shop_panel.close()
 	tutorial_panel.reset_state()
 	get_tree().paused = false
 	Engine.time_scale = 1.0
-	if is_instance_valid(shop_panel):
-		shop_panel.close()
+	speed_index = 0
 	if is_instance_valid(debug_panel):
 		debug_panel.visible = false
 	clear_runtime_entities()
-	save_suspended = true
 	player.reset_progress()
 	player.reset()
 	unlocked_phase_count = 1
@@ -669,6 +684,7 @@ func reset_all_progress() -> void:
 		DirAccess.remove_absolute(save_absolute_path)
 	save_progress()
 	update_hud()
+	update_debug()
 
 func get_enemy_max_health() -> int:
 	if enemy_health_override > 0:
@@ -885,7 +901,7 @@ func move_entities_and_resolve_contacts() -> void:
 			essence.queue_free()
 
 func collect_nearby_essence() -> void:
-	if not campaign_started or game_over or get_tree().paused:
+	if not campaign_started or game_over or get_tree().paused or not is_hud_feature_visible("essencias"):
 		return
 	var closest: Node2D
 	var closest_distance := ESSENCE_RANGE
@@ -903,7 +919,7 @@ func collect_nearby_essence() -> void:
 		update_hud()
 
 func activate_bonus() -> void:
-	if not campaign_started or game_over or get_tree().paused or essence_count < BONUS_COST or player.damage_bonus:
+	if not campaign_started or game_over or get_tree().paused or not is_hud_feature_visible("essencias") or essence_count < BONUS_COST or player.damage_bonus:
 		return
 	essence_count -= BONUS_COST
 	player.damage_bonus = true
@@ -977,6 +993,8 @@ func handle_defeat() -> void:
 	if game_over:
 		return
 	game_over = true
+	# A dica fica na fila durante a derrota e aparece ao tentar novamente.
+	tutorial_panel.on_defeat()
 	player.set_process(false)
 	failures_by_wave[current_wave] = failures_by_wave.get(current_wave, 0) + 1
 	if level_up_tween and level_up_tween.is_valid():
@@ -993,19 +1011,24 @@ func handle_defeat() -> void:
 	overlay_message.text = "Seu XP, suas evoluções e as cargas restantes foram preservados.\nApenas a tentativa da wave recomeça."
 	if current_wave > 0:
 		overlay_message.text += "\nVolte à Wave %d para farmar XP e essências antes de tentar novamente." % current_wave
+	elif not is_hud_feature_visible("loja"):
+		overlay_message.text += "\nTente novamente para aprender a evoluir seus ataques com o XP acumulado."
 	else:
 		overlay_message.text += "\nUse o XP disponível em Evolução de XP e tente a Wave 1 novamente."
 	overlay_stats.text = "Wave %d · %d / %d eliminações · %d XP disponível" % [current_wave + 1, wave_defeated_count, get_current_wave_total(), player.get_total_element_xp()]
 	overlay_button.text = "Tentar esta wave novamente"
 	overlay_secondary_button.visible = current_wave > 0
 	overlay_secondary_button.text = "< Voltar e farmar XP"
-	overlay_evolution_button.visible = true
+	overlay_evolution_button.visible = is_hud_feature_visible("loja")
 	if failures_by_wave[current_wave] >= maxi(1, farm_hint_defeats):
 		overlay_message.text = "Dificuldade detectada: %d derrotas nesta wave.\n" % failures_by_wave[current_wave] + overlay_message.text
 		show_farm_hint("derrotas")
 	save_progress()
 	update_hud()
-	overlay_evolution_button.grab_focus()
+	if overlay_evolution_button.visible:
+		overlay_evolution_button.grab_focus()
+	else:
+		overlay_button.grab_focus()
 	update_debug()
 
 func restart_game() -> void:
@@ -1069,11 +1092,12 @@ func get_tutorial_targets(key: String) -> Array[Control]:
 	match key:
 		"progresso":
 			targets.append(progress_panel)
+			targets.append(wave_panel)
 		"loja":
 			targets.append(shop_button)
 		"essencias":
 			targets.append(essence_counter)
-			targets.append(interaction_label)
+			targets.append(bonus_indicator)
 		"modo":
 			targets.append(wave_mode_button)
 		"fases":
@@ -1097,94 +1121,151 @@ func build_hud() -> void:
 	hud_root.theme = UITheme.create_theme()
 	canvas.add_child(hud_root)
 
-	# XP e eliminações pertencem a painéis diferentes, com cores e legendas próprias.
-	progress_panel = make_panel("XPProgress", Vector2(14, 14), Vector2(332, 152), UITheme.GOLD)
-	var progression := make_column(progress_panel, 4)
-	level_label = make_label("", 17, UITheme.GOLD)
-	progression.add_child(level_label)
+	# Números e barras ficam na HUD; explicações ficam no tutorial e nos tooltips.
+	progress_panel = make_panel("XPProgress", Vector2(14, 14), Vector2(300, 96), UITheme.GOLD, 10)
+	progress_panel.tooltip_text = "XP de nível é permanente e libera elementos. O saldo do elemento selecionado evolui os cards com P."
+	var progression := make_column(progress_panel, 6)
 	var health_row := HBoxContainer.new()
+	health_row.add_theme_constant_override("separation", 8)
 	progression.add_child(health_row)
-	health_label = make_label("", 12, UITheme.MUTED)
-	health_label.custom_minimum_size.x = 94
-	health_row.add_child(health_label)
+	health_row.add_child(make_hud_icon(LEVEL_ICON, 22))
+	level_label = make_label("", 16, UITheme.GOLD)
+	health_row.add_child(level_label)
 	health_bar = ProgressBar.new()
 	health_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	health_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UITheme.style_bar(health_bar, Color("#72ce9b"), 7)
 	health_row.add_child(health_bar)
-	xp_detail_label = make_label("", 12, UITheme.MUTED)
-	progression.add_child(xp_detail_label)
+	health_label = make_label("", 12, UITheme.MUTED)
+	health_label.tooltip_text = "Vida atual / vida máxima"
+	health_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	health_row.add_child(health_label)
+	var xp_row := HBoxContainer.new()
+	xp_row.add_theme_constant_override("separation", 8)
+	progression.add_child(xp_row)
+	xp_row.add_child(make_label("XP", 12, UITheme.GOLD))
 	xp_bar = ProgressBar.new()
+	xp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	xp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UITheme.style_bar(xp_bar, UITheme.GOLD)
-	progression.add_child(xp_bar)
+	xp_row.add_child(xp_bar)
+	xp_detail_label = make_label("", 12, UITheme.MUTED)
+	xp_detail_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	xp_row.add_child(xp_detail_label)
+	var balance_row := HBoxContainer.new()
+	balance_row.add_theme_constant_override("separation", 6)
+	progression.add_child(balance_row)
+	element_xp_icon = make_hud_icon(ELEMENT_TEXTURES["Fogo"], 20)
+	balance_row.add_child(element_xp_icon)
 	element_xp_label = make_label("", 13)
-	progression.add_child(element_xp_label)
+	element_xp_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	element_xp_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	balance_row.add_child(element_xp_label)
 	upgrade_hint_label = make_label("", 12, UITheme.MUTED)
-	upgrade_hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	progression.add_child(upgrade_hint_label)
+	upgrade_hint_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	balance_row.add_child(upgrade_hint_label)
 
-	wave_panel = make_panel("WaveProgress", Vector2(358, 14), Vector2(300, 152), UITheme.CYAN)
+	wave_panel = make_panel("WaveProgress", Vector2(326, 14), Vector2(300, 96), UITheme.CYAN, 8)
 	var wave_column := make_column(wave_panel, 4)
-	wave_label = make_label("", 18, UITheme.CYAN)
-	wave_column.add_child(wave_label)
-	region_label = make_label("", 12, UITheme.MUTED)
-	wave_column.add_child(region_label)
-	wave_progress = ProgressBar.new()
-	UITheme.style_bar(wave_progress, UITheme.CYAN)
-	wave_column.add_child(wave_progress)
-	navigation_label = make_label("", 12)
-	wave_column.add_child(navigation_label)
 	var navigation := HBoxContainer.new()
 	navigation.add_theme_constant_override("separation", 8)
 	wave_column.add_child(navigation)
-	previous_wave_button = make_button("< Voltar", navigate_wave.bind(-1))
+	previous_wave_button = make_button("<", navigate_wave.bind(-1))
 	previous_wave_button.name = "PreviousWave"
-	previous_wave_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	previous_wave_button.custom_minimum_size.x = 32
 	navigation.add_child(previous_wave_button)
-	next_wave_button = make_button("Avançar >", navigate_wave.bind(1))
+	navigation.add_child(make_hud_icon(WAVE_ICON, 24))
+	wave_label = make_label("", 18, UITheme.CYAN)
+	wave_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	navigation.add_child(wave_label)
+	next_wave_button = make_button(">", navigate_wave.bind(1))
 	next_wave_button.name = "NextWave"
-	next_wave_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	next_wave_button.custom_minimum_size.x = 32
 	navigation.add_child(next_wave_button)
+	var wave_detail := HBoxContainer.new()
+	wave_detail.add_theme_constant_override("separation", 8)
+	wave_column.add_child(wave_detail)
+	region_label = make_label("", 12, UITheme.MUTED)
+	region_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	region_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	wave_detail.add_child(region_label)
+	navigation_label = make_label("", 12)
+	wave_detail.add_child(navigation_label)
+	wave_progress = ProgressBar.new()
+	UITheme.style_bar(wave_progress, UITheme.CYAN)
+	wave_column.add_child(wave_progress)
 
-	var actions := make_panel("Actions", Vector2(670, 14), Vector2(276, 152), Color("#527886"))
-	var actions_column := make_column(actions, 6)
+	actions_panel = make_panel("Actions", Vector2(638, 14), Vector2(252, 96), Color("#527886"), 8)
+	var actions_column := make_column(actions_panel, 4)
 	shop_button = Button.new()
 	shop_button.name = "EvolutionButton"
-	shop_button.text = "P  Evolução de XP"
+	shop_button.text = "P  Evoluir"
 	shop_button.icon = LEVEL_ICON
 	shop_button.expand_icon = true
 	shop_button.custom_minimum_size.y = 36
-	shop_button.tooltip_text = "Pausa o combate. Aplique XP disponível nos cards de evolução."
+	shop_button.tooltip_text = "Evolução de XP [P]: pausa o combate e abre os cards para aplicar XP disponível."
 	actions_column.add_child(shop_button)
 	wave_mode_button = make_button("", toggle_wave_mode)
 	wave_mode_button.name = "WaveMode"
+	wave_mode_button.expand_icon = true
 	wave_mode_button.tooltip_text = "Farmar repete a wave concluída; Progredir segue para a próxima."
 	actions_column.add_child(wave_mode_button)
-	command_label = make_label("< Voltar ativa o farm da wave anterior", 11, UITheme.MUTED)
-	actions_column.add_child(command_label)
+	debug_button = Button.new()
+	debug_button.text = "F1"
+	debug_button.name = "DebugButton"
+	debug_button.position = Vector2(902, 14)
+	debug_button.size = Vector2(44, 36)
+	debug_button.process_mode = Node.PROCESS_MODE_ALWAYS
+	debug_button.tooltip_text = "Abrir / fechar ferramentas de teste [F1]"
+	hud_root.add_child(debug_button)
 
-	# Rótulos E/Q são fixos. Apenas a segunda linha informa disponibilidade/cargas.
+	# E/Q mantêm rótulo e cor fixos; ícone, cargas e duração indicam o estado.
 	essence_counter = make_panel("Collect", Vector2(14, 470), Vector2(214, 58), UITheme.CYAN, 5)
+	essence_counter.tooltip_text = "E coleta um cristal ao alcance do Avatar. Cada cristal vale 1 carga do bônus; não é XP."
 	var collect_column := make_column(essence_counter, 1)
 	collect_button = make_button("E — Coletar", collect_nearby_essence)
 	collect_button.name = "CollectButton"
+	collect_button.tooltip_text = essence_counter.tooltip_text
 	style_fixed_shortcut(collect_button, UITheme.CYAN)
 	collect_button.custom_minimum_size.y = 26
 	collect_column.add_child(collect_button)
+	var collect_state := HBoxContainer.new()
+	collect_state.alignment = BoxContainer.ALIGNMENT_CENTER
+	collect_column.add_child(collect_state)
+	collect_state.add_child(make_hud_icon(ESSENCE_ICON, 14))
 	interaction_label = make_label("", 11, UITheme.MUTED)
-	interaction_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	collect_column.add_child(interaction_label)
+	collect_state.add_child(interaction_label)
 
 	bonus_indicator = make_panel("Bonus", Vector2(732, 470), Vector2(214, 58), UITheme.GOLD, 5)
+	bonus_indicator.tooltip_text = "3 coletas com E = 3 cargas. Q consome 3 cargas e dobra o dano por 5 segundos."
 	var bonus_column := make_column(bonus_indicator, 1)
 	bonus_button = make_button("Q — Bônus", activate_bonus)
 	bonus_button.name = "BonusButton"
+	bonus_button.tooltip_text = bonus_indicator.tooltip_text
 	style_fixed_shortcut(bonus_button, UITheme.GOLD)
 	bonus_button.custom_minimum_size.y = 26
 	bonus_column.add_child(bonus_button)
+	var bonus_state := HBoxContainer.new()
+	bonus_state.alignment = BoxContainer.ALIGNMENT_CENTER
+	bonus_state.add_theme_constant_override("separation", 5)
+	bonus_column.add_child(bonus_state)
+	for index in BONUS_COST:
+		var charge := ProgressBar.new()
+		charge.name = "Charge%d" % (index + 1)
+		charge.custom_minimum_size.x = 20
+		charge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		charge.max_value = 1
+		UITheme.style_bar(charge, UITheme.GOLD, 6)
+		bonus_state.add_child(charge)
+		bonus_charge_bars.append(charge)
+	bonus_duration_bar = ProgressBar.new()
+	bonus_duration_bar.custom_minimum_size.x = 70
+	bonus_duration_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bonus_duration_bar.max_value = BONUS_DURATION
+	UITheme.style_bar(bonus_duration_bar, UITheme.GOLD, 6)
+	bonus_state.add_child(bonus_duration_bar)
 	bonus_label = make_label("", 11, UITheme.MUTED)
-	bonus_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bonus_column.add_child(bonus_label)
+	bonus_state.add_child(bonus_label)
 	essence_label = bonus_label
 
 	element_bar = make_panel("Elements", Vector2(240, 470), Vector2(480, 58), Color("#527886"), 4)
@@ -1192,9 +1273,12 @@ func build_hud() -> void:
 	var elements := ["Fogo", "Agua", "Terra", "Ar"]
 	for index in elements.size():
 		element_buttons.append(create_element_button(canvas, str(index + 1), elements[index], Vector2(246 + index * 118, 476)))
-	element_label = make_label("", 12, UITheme.TEXT)
-	element_label.position = Vector2(14, 176)
-	element_label.size = Vector2(932, 24)
+	element_label = make_label("Automático", 12, UITheme.MUTED)
+	element_label.position = Vector2(360, 445)
+	element_label.size = Vector2(240, 22)
+	element_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	element_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	element_label.tooltip_text = "O Avatar ataca sozinho. Escolha o elemento pelos ícones ou pelas teclas 1–4."
 	element_label.add_theme_color_override("font_outline_color", UITheme.INK)
 	element_label.add_theme_constant_override("outline_size", 4)
 	hud_root.add_child(element_label)
@@ -1209,7 +1293,7 @@ func build_hud() -> void:
 	advantage_label.visible = false
 	hud_root.add_child(advantage_label)
 
-	farm_hint_panel = make_panel("FarmHint", Vector2(14, 210), Vector2(932, 66), UITheme.GOLD, 10)
+	farm_hint_panel = make_panel("FarmHint", Vector2(14, 130), Vector2(932, 66), UITheme.GOLD, 10)
 	var hint_row := HBoxContainer.new()
 	hint_row.add_theme_constant_override("separation", 12)
 	farm_hint_panel.add_child(hint_row)
@@ -1321,6 +1405,16 @@ func make_label(text: String, font_size := 14, color := UITheme.TEXT) -> Label:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
+func make_hud_icon(texture: Texture2D, dimensions: int) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.texture = texture
+	icon.custom_minimum_size = Vector2(dimensions, dimensions)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return icon
+
 func make_button(text: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
@@ -1379,7 +1473,7 @@ func update_health(current: int, maximum: int) -> void:
 	if is_instance_valid(health_bar):
 		health_bar.max_value = maximum
 		health_bar.value = current
-		health_label.text = "VIDA %d / %d" % [current, maximum]
+		health_label.text = "%d / %d" % [current, maximum]
 		if campaign_started and not is_resetting_wave and current < last_health:
 			damage_samples.append(Vector2(wave_elapsed, last_health - current))
 		last_health = current
@@ -1387,40 +1481,67 @@ func update_health(current: int, maximum: int) -> void:
 func update_hud() -> void:
 	if not is_instance_valid(health_bar):
 		return
+	progress_panel.visible = is_hud_feature_visible("progresso")
+	wave_panel.visible = progress_panel.visible
+	shop_button.visible = is_hud_feature_visible("loja")
+	upgrade_hint_label.visible = shop_button.visible
+	# A recuperação pode levar ao farm antes da Wave 4; mantenha uma saída visível.
+	wave_mode_button.visible = is_hud_feature_visible("modo") or farm_current_wave
+	actions_panel.visible = shop_button.visible or wave_mode_button.visible
+	previous_wave_button.visible = is_hud_feature_visible("fases")
+	next_wave_button.visible = previous_wave_button.visible
+	essence_counter.visible = is_hud_feature_visible("essencias")
+	bonus_indicator.visible = essence_counter.visible
+	element_label.visible = campaign_started
 	update_health(player.health, player.max_health)
-	level_label.text = "DOMÍNIO · NÍVEL %s" % ("MÁX" if player.is_max_level() else str(player.level))
+	level_label.text = "Nv. %s" % ("MÁX" if player.is_max_level() else str(player.level))
 	if player.is_max_level():
-		xp_detail_label.text = "XP de nível completo · +%d%% de dano" % roundi((player.max_level_damage_multiplier - 1.0) * 100.0)
+		xp_detail_label.text = "Máx."
+		xp_detail_label.tooltip_text = "Domínio completo · +%d%% de dano" % roundi((player.max_level_damage_multiplier - 1.0) * 100.0)
 		xp_bar.min_value = 0
 		xp_bar.max_value = 1
 		xp_bar.value = 1
 	else:
-		xp_detail_label.text = "XP permanente: %d / %d · próximo nível %d" % [player.xp, player.get_next_level_xp(), player.level + 1]
+		xp_detail_label.text = "%d / %d" % [player.xp, player.get_next_level_xp()]
+		xp_detail_label.tooltip_text = "XP de nível permanente · próximo nível: %d" % (player.level + 1)
 		xp_bar.min_value = player.get_level_start_xp()
 		xp_bar.max_value = player.get_next_level_xp()
 		xp_bar.value = player.xp
-	element_xp_label.text = "XP disponível: %d total · %s %d" % [player.get_total_element_xp(), display_element(player.selected_element), player.get_element_xp(player.selected_element)]
+	element_xp_icon.texture = ELEMENT_TEXTURES[player.selected_element]
+	element_xp_label.text = "%d XP" % player.get_element_xp(player.selected_element)
+	element_xp_label.tooltip_text = "XP disponível de %s para evoluir os cards. Saldo de todos os elementos: %d XP." % [display_element(player.selected_element), player.get_total_element_xp()]
 	update_upgrade_hint()
 	var shown_wave := current_wave if campaign_started else selected_start_wave
 	var shown_total := get_wave_total(shown_wave)
-	wave_label.text = "WAVE %02d  ·  %d / %d" % [shown_wave + 1, wave_defeated_count, shown_total]
+	wave_label.text = "Wave %02d" % (shown_wave + 1)
 	region_label.text = REGION_NAMES[posmod(shown_wave, REGION_NAMES.size())]
 	wave_progress.max_value = maxi(1, shown_total)
 	wave_progress.value = wave_defeated_count
-	navigation_label.text = "Eliminações · %d contato(s) sem XP" % wave_escaped_count if wave_escaped_count > 0 else "Elimine os inimigos para liberar a próxima"
+	navigation_label.text = "%d / %d" % [wave_defeated_count, shown_total]
+	wave_panel.tooltip_text = "Eliminações nesta tentativa. Conclua a wave para liberar a próxima.\n%d contato(s) sem XP." % wave_escaped_count
 	shop_button.disabled = not campaign_started
-	wave_mode_button.text = "↻ Farmar esta wave" if farm_current_wave else "→ Progredir ao concluir"
+	wave_mode_button.text = "Farmar" if farm_current_wave else "Progredir"
+	wave_mode_button.icon = CYCLE_ICON if farm_current_wave else WAVE_ICON
+	if farm_current_wave and not is_hud_feature_visible("modo"):
+		wave_mode_button.text = "Retomar avanço"
+		wave_mode_button.icon = WAVE_ICON
+		wave_mode_button.tooltip_text = "Sair do farm: avance automaticamente quando concluir esta wave."
+	else:
+		wave_mode_button.tooltip_text = "Farmar repete a wave concluída; Progredir segue para a próxima."
 	wave_mode_button.disabled = not campaign_started or game_over
 	var nearby := has_nearby_essence()
 	collect_button.disabled = not campaign_started or game_over or not nearby
-	interaction_label.text = "Essência próxima · 1 coleta = 1 carga" if nearby else "Aguarde um cristal próximo ao Avatar"
+	interaction_label.text = "Ao alcance" if nearby else "—"
 	bonus_button.disabled = not campaign_started or game_over or essence_count < BONUS_COST or player.damage_bonus
+	for index in bonus_charge_bars.size():
+		bonus_charge_bars[index].visible = not player.damage_bonus
+		bonus_charge_bars[index].value = 1 if essence_count > index else 0
+	bonus_duration_bar.visible = player.damage_bonus
+	bonus_duration_bar.value = bonus_timer
 	if player.damage_bonus:
-		bonus_label.text = "Ativo: dano ×2 · %.1fs · %d cargas" % [bonus_timer, essence_count]
-	elif essence_count >= BONUS_COST:
-		bonus_label.text = "Pronto · %d cargas · usa 3 por 5s" % essence_count
+		bonus_label.text = "×2 · %.1f s" % bonus_timer
 	else:
-		bonus_label.text = "%d / 3 cargas · faltam %d coletas" % [essence_count, BONUS_COST - essence_count]
+		bonus_label.text = "%d / %d" % [essence_count, BONUS_COST]
 	if essence_count != last_essence_count:
 		last_essence_count = essence_count
 		animate_essence_feedback()
@@ -1433,6 +1554,7 @@ func update_hud() -> void:
 		var element: String = elements[index]
 		var button := element_buttons[index]
 		var unlocked: bool = player.is_element_unlocked(element)
+		button.visible = campaign_started and (unlocked or not is_tutorial_active())
 		button.text = "%d %s" % [index + 1, display_element(element)] if unlocked else "%s · Nv%d" % [display_element(element), player.get_element_unlock_level(element)]
 		button.disabled = not unlocked or not campaign_started or game_over
 		button.tooltip_text = "%s: %s. Vantagem contra %s." % [display_element(element), roles[index], display_element(str(player.element_advantages.get(element, "—")))]
@@ -1443,10 +1565,23 @@ func update_hud() -> void:
 	if player.selected_element != last_selected_element:
 		last_selected_element = player.selected_element
 		animate_selection_feedback()
-	var selected_index: int = elements.find(player.selected_element)
-	element_label.text = "COMBATE AUTOMÁTICO  ·  %s: %s  ·  Vantagem: %s" % [display_element(player.selected_element), roles[maxi(0, selected_index)], display_element(str(player.element_advantages.get(player.selected_element, "—")))]
+	layout_element_buttons()
 	refresh_wave_navigation()
 	farm_hint_panel.visible = farm_hint_remaining > 0.0 and campaign_started and not game_over and not is_shop_open() and not tutorial_panel.is_showing()
+
+func layout_element_buttons() -> void:
+	var visible_count := 0
+	for button in element_buttons:
+		if button.visible:
+			visible_count += 1
+	element_bar.visible = visible_count > 0
+	element_bar.size.x = visible_count * 118 + 8
+	element_bar.position.x = (960.0 - element_bar.size.x) / 2.0
+	var index := 0
+	for button in element_buttons:
+		if button.visible:
+			button.position.x = element_bar.position.x + 6 + index * 118
+			index += 1
 
 func update_upgrade_hint() -> void:
 	var cheapest_id := ""
@@ -1457,11 +1592,13 @@ func update_upgrade_hint() -> void:
 			cheapest_id = id
 			cheapest_cost = cost
 	if cheapest_id.is_empty():
-		upgrade_hint_label.text = "Elemento evoluído · confira os cards Gerais [P]"
+		upgrade_hint_label.text = "✓"
+		upgrade_hint_label.tooltip_text = "Elemento evoluído. Confira os cards Gerais em Evolução de XP [P]."
 	else:
 		var available: int = player.get_element_xp(player.selected_element)
-		upgrade_hint_label.text = "%s: %d XP %s %s" % [UpgradeCatalog.get_upgrade_name(cheapest_id), cheapest_cost, display_element(player.selected_element), "· pronto [P]" if available >= cheapest_cost else "· [P]"]
-	upgrade_hint_label.tooltip_text = upgrade_hint_label.text + "\nO XP disponível evolui cards. O XP de nível é permanente."
+		upgrade_hint_label.text = "↑ %d XP" % cheapest_cost
+		upgrade_hint_label.tooltip_text = "%s: %d XP de %s. %s" % [UpgradeCatalog.get_upgrade_name(cheapest_id), cheapest_cost, display_element(player.selected_element), "Disponível em Evolução de XP [P]." if available >= cheapest_cost else "Acumule XP deste elemento para evoluir."]
+		upgrade_hint_label.add_theme_color_override("font_color", UITheme.GOLD if available >= cheapest_cost else UITheme.MUTED)
 
 func display_element(element: String) -> String:
 	return element.replace("Agua", "Água")
@@ -1489,11 +1626,15 @@ func show_farm_hint(reason: String) -> void:
 		"derrotas": prefix = "Duas tentativas difíceis? Seu XP está preservado."
 		"vida": prefix = "Sua vida caiu rápido nesta wave."
 		"tempo": prefix = "Poucas eliminações nesta tentativa."
+	farm_hint_button.visible = current_wave > 0 or is_hud_feature_visible("loja")
 	if current_wave > 0:
-		farm_hint_label.text = "%s Volte à Wave %d para farmar XP e essências, evolua com P e tente novamente." % [prefix, current_wave]
+		var resources := "XP e essências" if is_hud_feature_visible("essencias") else "XP"
+		farm_hint_label.text = "%s Volte à Wave %d para farmar %s." % [prefix, current_wave, resources]
 		farm_hint_button.text = "< Voltar e farmar"
+	elif not is_hud_feature_visible("loja"):
+		farm_hint_label.text = "%s Seu XP fica salvo para a próxima tentativa." % prefix
 	else:
-		farm_hint_label.text = "%s Use o XP em Evolução de XP; repetir a Wave 1 mantém o que você conquistou." % prefix
+		farm_hint_label.text = "%s Evolua com P; seu XP fica salvo ao tentar novamente." % prefix
 		farm_hint_button.text = "Evoluir com XP"
 	farm_hint_remaining = 14.0
 	farm_hint_cooldown_remaining = maxf(1.0, farm_hint_cooldown)

@@ -7,7 +7,7 @@ Base analisada: commit `4e7d7f6ae54a09efb4da5e889b57ec430442f087`. A revisão ma
 | Pedido | Achado na base | Alteração aplicada |
 |---|---|---|
 | Terminologia de XP | A UI usava linguagem de aquisição monetária, apesar de descontar XP elemental. O painel não diferenciava claramente XP de nível e saldo disponível. | Nome público único **Evolução de XP**. HUD, cards e instruções distinguem XP permanente, XP elemental disponível e essências. |
-| Navegação | Um `OptionButton` selecionava cinco regiões. `current_wave` crescia indefinidamente, mas a seleção retornava ao índice da região. O tutorial só revelava navegação na Wave 4. | Remoção do `OptionButton`; botões **< Voltar / Avançar >**, maior wave desbloqueada real, migração do save e Farmar ao retornar. |
+| Navegação | Um `OptionButton` selecionava cinco regiões. `current_wave` crescia indefinidamente, mas a seleção retornava ao índice da região. | Remoção do `OptionButton`; botões **< Voltar / Avançar >**, maior wave desbloqueada real, migração do save e Farmar ao retornar. O tutorial apresenta a navegação na Wave 4. |
 | Balanceamento e farm | HP dobrava de 50 para 100 entre Waves 1/2, mantendo grupos de quatro; faltava detector de dificuldade. Contato do inimigo contava como derrota para o progresso da wave. | Curva de HP/velocidade/dano/grupos/recompensas explícita no Inspector; abertura mais espaçada; contato repõe o inimigo e não dá XP/progresso. Dicas automáticas e ações de recuperação. |
 | HUD e morte | XP e wave ocupavam o mesmo painel; o XP elemental ficava invisível. `add_xp` emitia o salvamento antes de `add_element_xp`. No nível máximo, não emitia esse sinal. Retry restaurava um snapshot antigo de essências. | Dois painéis separados e uma transação `grant_experience`; persistência via `progression_changed`, inclusive no nível máximo. Retry preserva saldos atuais sem recriar cargas gastas. |
 | Pausa / evolução | Painel de botões textuais, sem ícones de cada evolução e com pouco espaço para explicar o efeito. | Categorias com SVGs e cards clicáveis, nível, efeito, custo, saldo, estado, detalhes e navegação por teclado. Pausa restaurada ao fechar. |
@@ -15,6 +15,18 @@ Base analisada: commit `4e7d7f6ae54a09efb4da5e889b57ec430442f087`. A revisão ma
 | Polish e bugs adicionais | Cor era o principal identificador do inimigo; projéteis podiam ultrapassar alvo em frames longos ou impactar um cadáver em animação; alternar elementos explorava recargas independentes; Ar empurrava mais rápido que a aproximação. | Nome e SVG elemental no inimigo, vida hostil coral, tema compartilhado, impactos únicos, movimento até o alvo, colisão por segmento no tornado, barreira de cadência e empurrão de Ar recalibrado. |
 
 ## 2. Contratos de gameplay
+
+### Revisão de HUD, F1 e tutorial
+
+A HUD apresenta ícones, barras e contadores curtos. As explicações de XP, função dos elementos e ações ficam no tutorial e nas dicas ao passar o mouse, reduzindo o texto permanente sobre a arena. Os rótulos **E — Coletar** e **Q — Bônus** permanecem fixos.
+
+O tutorial volta a revelar os recursos por etapa: **Wave 1**, boas-vindas e Fogo; **Wave 2**, XP e progresso da wave; **Wave 3**, essências e E/Q; **Wave 4**, modo Farmar/Progredir e navegação. Evolução de XP é apresentada ao tentar novamente após a primeira derrota ou na Wave 3, caso ainda não tenha sido ensinada. Desbloqueios de elementos continuam vinculados ao nível.
+
+Durante um farm iniciado pela recuperação antes da Wave 4, o botão temporário **Retomar avanço** permite voltar à progressão automática. Isso evita uma repetição sem saída enquanto os controles completos de estratégia ainda estão ocultos. Antes de ensinar a evolução, as dicas da Wave 1 também não oferecem um botão de evolução indisponível.
+
+`reset_all_progress()` também limpa dicas vistas, fila de dicas e recursos revelados, restaurando o tutorial desde a Wave 1. Saves com tutorial concluído continuam com a interface liberada. O reset volta ao menu inicial sem herdar uma pausa anterior do painel de evolução ou do tutorial.
+
+O painel F1 usa um `CanvasLayer` próprio, `DebugLayer`, acima da camada da HUD. A correção permite ver e interagir com o debug mesmo com menus abertos; aumentar somente o `z_index` do painel na camada do jogo não resolveria essa sobreposição.
 
 ### XP sem dessincronização
 
@@ -100,9 +112,12 @@ Main/HUD/Interface/Elements
 Main/HUD/Interface/FarmHint
 Main/HUD/CampaignMenu
 Main/HUD/EvolutionPanel
+Main/DebugLayer/DebugPanel
 ```
 
 Esses caminhos são nomes de nós, não uma lista de conexões a criar. Todos os sinais da HUD são conectados pelo script. O painel de evolução e o tutorial usam `PROCESS_MODE_ALWAYS` para receber entrada durante a pausa; o combate permanece pausável.
+
+**Inspector de DebugLayer:** durante a execução, selecione **Remote → Main → DebugLayer** e confira **Layer = 20**. O `DebugPanel` deve estar dentro dessa camada e continuar recebendo entrada durante a pausa. Pressione F1 com a HUD visível e com Evolução de XP aberta para conferir a sobreposição e os cliques.
 
 **Inspector de Main:** ajustar os grupos `Ritmo das waves`, `Atributos e recompensas` e `Ajuda para farm`. Os arrays usam ordem Água, Terra, Fogo, Ar, Equilíbrio; seus índices representam a região dentro do ciclo, e a wave real mantém numeração crescente.
 
@@ -128,10 +143,15 @@ Não exigem reconstrução manual. Os scripts atualizados preservam as referênc
 ## 4. Checklist de aceite no editor
 
 - [ ] Iniciar com save novo: objetivo e combate automático claros; nenhum botão de tiro manual é necessário.
-- [ ] Concluir Wave 1 sem evolução, verificando que o primeiro saldo permite experimentar cards.
+- [ ] Confirmar a revelação gradual: Wave 1, boas-vindas/Fogo; Wave 2, progresso; Wave 3, essências; Wave 4, modo e navegação.
+- [ ] Sofrer a primeira derrota e tentar novamente: receber a dica de Evolução de XP. Sem derrota, receber essa dica na Wave 3.
+- [ ] Zerar progresso com o tutorial aberto e com Evolução de XP aberta: voltar ao menu sem pausa presa e reiniciar as etapas na Wave 1.
+- [ ] Fechar/reabrir o jogo durante o tutorial: preservar as etapas já vistas e apresentar as próximas na wave correspondente.
+- [ ] Abrir F1 durante o combate, tutorial e Evolução de XP: painel visível acima da HUD, com controles clicáveis.
+- [ ] Concluir Wave 1 sem evolução, verificando que o primeiro saldo de XP foi acumulado.
 - [ ] Jogar Wave 2 com Fogo básico e depois com evolução; observar aumento gradual de exigência.
-- [ ] Voltar da Wave 2 para a 1, ver Farmar ativado e XP preservado.
-- [ ] Confirmar Voltar indisponível na Wave 1 e Avançar indisponível para uma wave bloqueada.
+- [ ] Com a navegação já apresentada pelo tutorial, voltar da Wave 2 para a 1, ver Farmar ativado e XP preservado.
+- [ ] Com a navegação visível, confirmar Voltar indisponível na Wave 1 e Avançar indisponível para uma wave bloqueada.
 - [ ] Concluir uma wave em Farmar: repetir e liberar Avançar, sem trocar automaticamente de modo.
 - [ ] Morrer com XP parcial e no nível máximo: barras e saldos corretos; retry zera apenas a tentativa.
 - [ ] Gastar Q e morrer: cargas gastas não voltam; cargas restantes são mantidas.

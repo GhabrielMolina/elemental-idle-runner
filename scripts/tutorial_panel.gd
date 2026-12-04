@@ -1,53 +1,46 @@
 extends PanelContainer
 
-# Dicas curtas preservam os controles essenciais desde a primeira wave.
+# Tutorial progressivo: cada wave apresenta uma parte da HUD.
 # Os IDs internos antigos continuam validos para os saves e para o main.gd.
 const FEATURES := ["progresso", "loja", "essencias", "modo", "fases"]
-const WAVE_STEPS := {0: "boas_vindas", 1: "estrategia"}
+# Indice da wave (0 = Wave 1) -> dica apresentada ao chegar nela.
+const WAVE_STEPS := {0: "boas_vindas", 1: "progresso", 2: "essencias", 3: "estrategia"}
 const STEPS := {
 	"boas_vindas": {
 		"title": "Você escolhe. O Avatar ataca.",
-		"text": "O combate é automático: o Avatar ataca inimigos no alcance. Use 1–4 ou os ícones para escolher o elemento.
-
-Cada eliminação dá XP de nível permanente e XP elemental disponível para evoluir ataques no painel Evolução de XP [P]. A barra da wave conta inimigos, não XP.",
-		"button": "Continuar",
-		"reveal": ["progresso", "loja", "essencias", "modo", "fases"],
+		"text": "O Avatar ataca sozinho quando um inimigo entra no alcance. Use 1–4 ou os ícones para escolher um elemento liberado.",
+		"button": "Começar",
 		"highlight": ["elemento_Fogo"],
 	},
 	"progresso": {
-		"title": "Dois tipos de progresso",
-		"text": "XP de nível libera elementos e nunca é gasto. XP elemental é aplicado nos aprimoramentos. O progresso da wave conta apenas as eliminações desta tentativa; morrer reinicia a wave, mas preserva XP e evolução.",
+		"title": "XP e progresso da wave",
+		"text": "XP de nível libera elementos; XP elemental evolui ataques. A barra da wave conta eliminações desta tentativa, separadas do XP.",
 		"reveal": ["progresso"],
 	},
 	"loja": {
 		"title": "Seu XP continua com você",
-		"text": "A derrota reinicia apenas esta tentativa. Seu XP e os aprimoramentos permanecem. Abra Evolução de XP [P] ou use < Voltar para farmar uma wave anterior e se fortalecer.",
-		"reveal": ["loja", "fases", "modo"],
+		"text": "A derrota preserva seu XP e suas evoluções. Use P para abrir Evolução de XP e fortalecer os ataques pelos cards.",
+		"reveal": ["loja"],
 		"button": "Evolução de XP",
 		"secondary": "Depois",
 	},
 	"loja_sem_derrota": {
 		"title": "Evolua seus ataques",
-		"text": "Evolução de XP [P] pausa o jogo e mostra cards de aprimoramentos. Cada elemento usa o XP obtido ao eliminar inimigos com ele. Aprimoramentos gerais usam a soma do XP elemental disponível; isso não reduz seu nível.",
+		"text": "Use P para abrir Evolução de XP e aplicar XP elemental nos cards. Evoluir um ataque não reduz seu nível.",
 		"reveal": ["loja"],
 		"button": "Evolução de XP",
 		"secondary": "Depois",
 	},
 	"essencias": {
 		"title": "E — Coletar   •   Q — Bônus",
-		"text": "Os cristais são essências, diferentes do XP. Aperte E perto de um cristal para ganhar 1 carga. Com 3 cargas, Q ativa dano ×2 por 5 segundos.
-
-Os rótulos E — Coletar e Q — Bônus são fixos. O contador mostra as cargas e o estado mostra quando o bônus está disponível.",
+		"text": "E recolhe um cristal próximo e concede 1 carga, separada do XP. Com 3 cargas, Q ativa dano ×2 por 5 segundos.",
 		"reveal": ["essencias"],
-		"button": "Começar a jornada",
 	},
 	"estrategia": {
-		"title": "Avance no seu ritmo",
-		"text": "Wave difícil? Use < Voltar para uma wave já liberada. O modo Farmar é ativado automaticamente. Reúna XP e essências, evolua os cards em P e use Avançar > para tentar de novo.
-
-A próxima wave só fica acessível após concluir a anterior. O aviso de dificuldade também indica quando vale a pena farmar.",
+		"title": "Volte para se fortalecer",
+		"text": "Use < Voltar para repetir uma wave e farmar XP e essências. Evolua com P e use Avançar > para retornar a uma wave já liberada.",
 		"reveal": ["modo", "fases"],
-		"button": "Entendi",
+		"button": "Vamos lá",
 	},
 }
 # Dicas dos elementos liberados por nivel; a vantagem elemental vem de Player.element_advantages.
@@ -137,11 +130,12 @@ func is_showing() -> bool:
 func on_wave_started(wave_index: int) -> void:
 	if completed:
 		return
+	# Quem chega a Wave 3 sem perder aprende a evoluir antes da dica de essencias.
+	if wave_index >= 2 and not is_revealed("loja"):
+		enqueue("loja_sem_derrota")
 	for step_wave in WAVE_STEPS:
 		if step_wave <= wave_index:
 			enqueue(WAVE_STEPS[step_wave])
-	# A coleta ja existe na Wave 1; explique-a antes de o jogador precisar do bonus.
-	enqueue("essencias")
 	try_show_next()
 
 func on_defeat() -> void:
@@ -164,9 +158,9 @@ func enqueue(step_id: String) -> void:
 		return
 	pending.append(step_id)
 
-# Mostra a proxima dica da fila; nunca abre por cima da loja nem fora da campanha.
+# Mostra a proxima dica sem cobrir a derrota ou o painel de evolucao.
 func try_show_next() -> void:
-	if visible or main_controller == null or not main_controller.campaign_started or main_controller.is_shop_open():
+	if visible or main_controller == null or not main_controller.campaign_started or main_controller.game_over or main_controller.is_shop_open():
 		return
 	while not pending.is_empty():
 		var step_id: String = pending.pop_front()
@@ -187,15 +181,13 @@ func get_step(step_id: String) -> Dictionary:
 	if not step_id.begins_with("elemento_") or not ELEMENT_TIPS.has(element):
 		return {}
 	var tip: Dictionary = ELEMENT_TIPS[element]
-	var text := "Aperte %d ou clique no ícone para usar. %s %s" % [tip["key"], ("Água" if element == "Agua" else element), tip["effect"]]
+	var text := "Use %d ou o ícone: %s %s." % [tip["key"], ("Água" if element == "Agua" else element), tip["effect"]]
 	var weak_elements := PackedStringArray()
 	for weak_element in String(main_controller.player.element_advantages.get(element, "")).split(","):
 		if weak_element.strip_edges() != "":
 			weak_elements.append(weak_element.strip_edges())
-	if weak_elements.is_empty():
-		text += "."
-	else:
-		text += " e causa dano extra em inimigos de %s. O símbolo acima do inimigo mostra seu elemento." % join_names(weak_elements)
+	if not weak_elements.is_empty():
+		text += " Causa dano extra contra %s; confira o símbolo acima de cada inimigo." % join_names(weak_elements)
 	return {"title": "Novo elemento: %s" % ("Água" if element == "Agua" else element), "text": text, "highlight": [step_id]}
 
 # "Fogo", "Fogo e Terra", "Fogo, Terra e Ar".
@@ -209,7 +201,7 @@ func show_step(step_id: String, step: Dictionary) -> void:
 	seen[step_id] = true
 	for feature in step.get("reveal", []):
 		revealed[feature] = true
-	completed = seen.has("boas_vindas") and seen.has("essencias") and seen.has("estrategia")
+	completed = FEATURES.all(func(feature: String) -> bool: return revealed.get(feature, false))
 	title_label.text = step.get("title", "")
 	text_label.text = step.get("text", "")
 	primary_button.text = step.get("button", DEFAULT_BUTTON)
@@ -265,6 +257,7 @@ func pulse(targets: Array[Control], loops: int) -> void:
 func stop_pulse() -> void:
 	if pulse_tween and pulse_tween.is_valid():
 		pulse_tween.kill()
+	pulse_tween = null
 	for target in pulsing:
 		if is_instance_valid(target):
 			target.scale = Vector2.ONE
@@ -283,6 +276,9 @@ func complete() -> void:
 		seen["elemento_" + element] = true
 
 func reset_state() -> void:
+	# Um reset durante uma dica tambem devolve a pausa que o tutorial assumiu.
+	if visible and is_inside_tree():
+		get_tree().paused = was_paused
 	visible = false
 	stop_pulse()
 	current_step = ""
@@ -290,6 +286,7 @@ func reset_state() -> void:
 	revealed.clear()
 	seen.clear()
 	completed = false
+	was_paused = false
 
 func write_save(progress: ConfigFile) -> void:
 	progress.set_value("tutorial", "completed", completed)
@@ -299,17 +296,27 @@ func write_save(progress: ConfigFile) -> void:
 func read_save(progress: ConfigFile) -> void:
 	reset_state()
 	completed = bool(progress.get_value("tutorial", "completed", false))
-	var saved_revealed: Variant = progress.get_value("tutorial", "revealed", [])
-	if saved_revealed is Array:
-		for feature in saved_revealed:
-			if FEATURES.has(str(feature)):
-				revealed[str(feature)] = true
 	var saved_seen: Variant = progress.get_value("tutorial", "seen", [])
 	if saved_seen is Array:
 		for step_id in saved_seen:
-			seen[str(step_id)] = true
-	if seen.has("boas_vindas") or completed:
+			if STEPS.has(str(step_id)) or str(step_id).begins_with("elemento_"):
+				seen[str(step_id)] = true
+	if completed:
 		for feature in FEATURES:
+			revealed[feature] = true
+		return
+	# Saves incompletos da revisao anterior podiam revelar toda a HUD na Wave 1.
+	# Reconstrua apenas o que as dicas corretas ja apresentaram, sem liberar tudo
+	# pela simples presenca de "boas_vindas" no save.
+	var highest_wave := maxi(int(progress.get_value("campaign", "current_wave", 0)), int(progress.get_value("campaign", "highest_unlocked_wave", 0)))
+	highest_wave = maxi(highest_wave, int(progress.get_value("campaign", "unlocked_phase_count", 1)) - 1)
+	for step_wave in WAVE_STEPS:
+		if step_wave > highest_wave:
+			seen.erase(WAVE_STEPS[step_wave])
+	for step_id in seen:
+		if not STEPS.has(step_id):
+			continue
+		for feature in STEPS[step_id].get("reveal", []):
 			revealed[feature] = true
 
 # Centralizado pelo tamanho logico do viewport, incluindo janelas maiores que 960x540.

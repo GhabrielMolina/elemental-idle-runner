@@ -23,7 +23,7 @@ func expect(condition: bool, message: String) -> void:
 func safe_test_directory() -> bool:
 	return OS.get_environment("ELEMENTAL_TEST_RUN") == "1" and OS.get_user_data_dir().contains("elemental-idle-tests-")
 
-func fresh_game() -> void:
+func fresh_game(skip_tutorial := true) -> void:
 	paused = false
 	if is_instance_valid(game):
 		game.free()
@@ -32,7 +32,8 @@ func fresh_game() -> void:
 	game = MAIN.instantiate()
 	root.add_child(game)
 	current_scene = game
-	game.tutorial_panel.complete()
+	if skip_tutorial:
+		game.tutorial_panel.complete()
 	game.begin_campaign()
 	game.process_mode = Node.PROCESS_MODE_DISABLED
 	game.spawn_rng.seed = 2026
@@ -53,9 +54,13 @@ func run() -> void:
 	await test_status_effects()
 	test_difficulty_feedback()
 	test_pause_and_cards()
+	await test_debug_overlay()
 	await test_layout()
 	await test_death_and_reset()
 	test_legacy_save_and_cycles()
+	await test_progressive_tutorial()
+	await test_tutorial_defeat_and_reset()
+	await test_farm_recovery_during_tutorial()
 	await test_scene_teardown()
 	paused = false
 	if is_instance_valid(game):
@@ -341,12 +346,40 @@ func test_layout() -> void:
 	await process_frame
 	await process_frame
 	var bounds := Rect2(Vector2.ZERO, Vector2(960, 540))
-	var panels: Array[Control] = [game.progress_panel, game.wave_panel, game.essence_counter, game.bonus_indicator, game.element_bar]
+	var measurements := {"top_panels": {}, "bonus_states": {}}
+	var panels: Array[Control] = [game.progress_panel, game.wave_panel, game.actions_panel, game.debug_button, game.essence_counter, game.bonus_indicator, game.element_bar]
 	for panel in panels:
 		expect(bounds.encloses(panel.get_global_rect()), "%s fits the 960x540 logical viewport" % panel.name)
 		for label in find_labels(panel):
 			expect(panel.get_global_rect().encloses(label.get_global_rect()), "%s keeps its label %s inside the panel" % [panel.name, label.text.left(24)])
+	var top_panels: Array[Control] = [game.progress_panel, game.wave_panel, game.actions_panel]
+	for panel in top_panels:
+		expect(panel.get_global_rect().end.y <= 110.0, "%s stays within the compact top strip ending at y=110" % panel.name)
+		measurements["top_panels"][panel.name] = layout_measurement(panel)
+	measurements["top_panels"][game.debug_button.name] = layout_measurement(game.debug_button)
 	expect(not game.progress_panel.get_global_rect().intersects(game.wave_panel.get_global_rect()), "XP and wave panels never overlap")
+	expect(not game.actions_panel.get_global_rect().intersects(game.debug_button.get_global_rect()), "Actions and the F1 button do not overlap")
+	var saved_essences: int = game.essence_count
+	var saved_bonus: bool = game.player.damage_bonus
+	var saved_bonus_timer: float = game.bonus_timer
+	for state in ["pending", "ready", "active"]:
+		game.player.damage_bonus = false
+		game.essence_count = 1 if state == "pending" else 3
+		if state == "active":
+			game.activate_bonus()
+		game.update_hud()
+		await process_frame
+		await process_frame
+		var bonus_bounds: Rect2 = game.bonus_indicator.get_global_rect()
+		expect(bounds.encloses(bonus_bounds), "The %s bonus panel fits the viewport" % state)
+		expect(bonus_bounds.encloses(game.bonus_button.get_global_rect()) and bonus_bounds.encloses(game.bonus_label.get_global_rect()), "The %s bonus state keeps Q and its status inside the panel" % state)
+		expect(game.bonus_button.text == "Q — Bônus", "The %s bonus state preserves the fixed Q label" % state)
+		measurements["bonus_states"][state] = {"panel": layout_measurement(game.bonus_indicator), "label": layout_measurement(game.bonus_label), "text": game.bonus_label.text}
+	game.essence_count = saved_essences
+	game.player.damage_bonus = saved_bonus
+	game.bonus_timer = saved_bonus_timer
+	game.update_hud()
+	print("HUD_LAYOUT_RESULT " + JSON.stringify(measurements))
 	game.open_shop()
 	await process_frame
 	await process_frame
@@ -370,6 +403,10 @@ func test_layout() -> void:
 	root.size = previous_window_size
 	await process_frame
 
+func layout_measurement(control: Control) -> Dictionary:
+	var rectangle := control.get_global_rect()
+	return {"position": [rectangle.position.x, rectangle.position.y], "size": [rectangle.size.x, rectangle.size.y]}
+
 func find_labels(node: Node) -> Array[Label]:
 	var labels: Array[Label] = []
 	for child in node.get_children():
@@ -377,6 +414,187 @@ func find_labels(node: Node) -> Array[Label]:
 			labels.append(child)
 		labels.append_array(find_labels(child))
 	return labels
+
+func send_key(key: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.physical_keycode = key
+		event.pressed = pressed
+		root.push_input(event)
+
+func click_control(control: Control) -> void:
+	var position := control.get_global_rect().get_center()
+	var motion := InputEventMouseMotion.new()
+	motion.position = position
+	motion.global_position = position
+	root.push_input(motion, true)
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = position
+		event.global_position = position
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		event.pressed = pressed
+		root.push_input(event, true)
+
+func test_debug_overlay() -> void:
+	game.debug_panel.hide()
+	send_key(KEY_F1)
+	await process_frame
+	await process_frame
+	expect(game.debug_panel.visible, "F1 opens debug through viewport input")
+	var debug_canvas := game.debug_panel.get_parent() as CanvasLayer
+	expect(debug_canvas != null and debug_canvas.layer > game.hud_layer.layer, "Debug renders on a canvas above the HUD")
+	var original_speed: int = game.speed_index
+	click_control(game.debug_panel.speed_button)
+	expect(game.speed_index == (original_speed + 1) % game.speeds.size(), "Debug speed button receives a real mouse click above the HUD")
+	game.open_shop()
+	await process_frame
+	await process_frame
+	var speed_before: int = game.speed_index
+	click_control(game.debug_panel.speed_button)
+	expect(game.speed_index == (speed_before + 1) % game.speeds.size(), "Evolution backdrop cannot intercept clicks on the debug panel")
+	send_key(KEY_F1)
+	expect(not game.debug_panel.visible and paused, "F1 closes debug while Evolution remains paused")
+	game.shop_panel.close()
+	game.speed_index = original_speed
+	Engine.time_scale = game.speeds[original_speed]
+	game.update_debug()
+
+func dismiss_tutorial() -> void:
+	game.tutorial_panel.primary_button.pressed.emit()
+	await process_frame
+
+func test_progressive_tutorial() -> void:
+	await fresh_game(false)
+	expect(game.tutorial_panel.visible and game.tutorial_panel.current_step == "boas_vindas" and paused, "A fresh campaign pauses for the Wave 1 welcome")
+	expect(game.element_buttons[0].is_visible_in_tree() and not game.element_buttons[0].disabled, "Wave 1 presents the unlocked Fire icon")
+	for index in range(1, game.element_buttons.size()):
+		expect(not game.element_buttons[index].is_visible_in_tree(), "Wave 1 keeps locked element %d out of the HUD" % index)
+	expect(not game.progress_panel.visible and not game.wave_panel.visible, "Wave 1 does not reveal XP or wave progress before their lesson")
+	expect(not game.shop_button.is_visible_in_tree() and not game.essence_counter.visible and not game.bonus_indicator.visible, "Wave 1 keeps Evolution and E/Q hidden")
+	expect(not game.previous_wave_button.is_visible_in_tree() and not game.next_wave_button.is_visible_in_tree() and not game.wave_mode_button.is_visible_in_tree(), "Wave 1 keeps wave navigation and farm mode hidden")
+	send_key(KEY_F1)
+	expect(game.debug_panel.visible and paused, "F1 remains available while the welcome tutorial pauses the game")
+	send_key(KEY_F1)
+	await dismiss_tutorial()
+	expect(not game.tutorial_panel.visible and not paused, "Dismissing the welcome resumes Wave 1 without queuing later lessons")
+	game.enemy_timer = 100.0
+	game.essence_timer = 0.0
+	game._process(0.1)
+	expect(get_nodes_in_group("essences").is_empty(), "Crystals do not spawn before the collection lesson")
+	game.save_progress()
+	game.tutorial_panel.complete()
+	game.load_progress()
+	game.update_hud()
+	expect(not game.tutorial_panel.completed and not game.progress_panel.visible and not game.essence_counter.visible, "Reloading a partial Wave 1 tutorial does not reveal the whole HUD")
+	game.start_wave(0)
+	expect(not game.tutorial_panel.visible and not paused, "Reloading does not repeat the already seen welcome")
+	game.unlock_phase(1)
+	game.start_wave(1)
+	expect(game.tutorial_panel.current_step == "progresso" and paused, "Wave 2 introduces XP and wave progress")
+	expect(game.progress_panel.visible and game.wave_panel.visible and not game.essence_counter.visible, "Wave 2 reveals progress without exposing collection early")
+	expect(not game.shop_button.is_visible_in_tree() and not game.previous_wave_button.is_visible_in_tree(), "Wave 2 without a defeat still defers Evolution and navigation")
+	await dismiss_tutorial()
+	game.save_progress()
+	game.tutorial_panel.complete()
+	game.load_progress()
+	game.update_hud()
+	expect(game.progress_panel.visible and not game.essence_counter.visible and not game.tutorial_panel.completed, "Reloading Wave 2 preserves only the lessons already presented")
+	game.unlock_phase(2)
+	game.start_wave(2)
+	expect(game.tutorial_panel.current_step == "loja_sem_derrota" and game.shop_button.is_visible_in_tree(), "Wave 3 introduces Evolution when no defeat has revealed it")
+	expect(not game.essence_counter.visible, "Wave 3 queues collection after the Evolution explanation")
+	await dismiss_tutorial()
+	expect(game.shop_panel.visible and paused and not game.tutorial_panel.visible, "Evolution tutorial action opens the cards before showing the next lesson")
+	game.shop_panel.close()
+	await process_frame
+	expect(game.tutorial_panel.current_step == "essencias" and paused, "Closing Evolution resumes the pending Wave 3 collection lesson")
+	expect(game.essence_counter.visible and game.bonus_indicator.visible, "The collection lesson reveals both E and Q")
+	expect(game.collect_button.text == "E — Coletar" and game.bonus_button.text == "Q — Bônus", "Restored tutorial preserves the fixed E/Q shortcut labels")
+	await dismiss_tutorial()
+	game.unlock_phase(3)
+	game.start_wave(3)
+	expect(game.tutorial_panel.current_step == "estrategia" and paused, "Wave 4 introduces returning to farm")
+	expect(game.previous_wave_button.is_visible_in_tree() and game.next_wave_button.is_visible_in_tree() and game.wave_mode_button.is_visible_in_tree(), "Wave 4 reveals previous/next and farm controls")
+	expect(game.tutorial_panel.completed, "The tutorial completes after all four wave lessons")
+	await dismiss_tutorial()
+	game.navigate_wave(-1)
+	expect(game.current_wave == 2 and game.farm_current_wave and not game.tutorial_panel.visible and not paused, "Returning to a previous wave farms without repeating the completed tutorial")
+	game.save_progress()
+	game.tutorial_panel.reset_state()
+	game.load_progress()
+	game.update_hud()
+	expect(game.tutorial_panel.completed and game.essence_counter.visible and game.previous_wave_button.is_visible_in_tree(), "Reloading a completed tutorial keeps the full HUD available")
+
+func test_tutorial_defeat_and_reset() -> void:
+	await fresh_game(false)
+	await dismiss_tutorial()
+	game.player.take_damage(game.player.max_health)
+	expect(game.game_over and not game.tutorial_panel.visible, "The first defeat shows recovery controls without an overlapping tutorial")
+	game.retry_current_wave()
+	expect(not game.game_over and game.player.health == game.player.max_health, "Retry restores the player before presenting defeat guidance")
+	expect(game.tutorial_panel.current_step == "loja" and game.tutorial_panel.visible and paused, "The first retry teaches Evolution and pauses until acknowledged")
+	await dismiss_tutorial()
+	expect(game.shop_panel.visible and paused, "The first-defeat lesson opens the Evolution cards")
+	game.shop_panel.close()
+	paused = true
+	game.open_shop()
+	await process_frame
+	expect(game.shop_panel.visible and paused, "Reset fixture opens Evolution from an already paused game")
+	game.reset_all_progress()
+	await process_frame
+	expect(not paused and not game.shop_panel.visible and not game.debug_panel.visible, "Reset closes panels and clears even a pre-existing pause")
+	expect(not game.campaign_started and game.current_wave == 0 and game.player.xp == 0, "Reset returns to the start screen with fresh progress")
+	game.begin_campaign()
+	expect(game.tutorial_panel.current_step == "boas_vindas" and paused, "Reset restarts the tutorial at the Wave 1 welcome")
+	expect(not game.progress_panel.visible and not game.shop_button.is_visible_in_tree() and not game.essence_counter.visible, "Reset removes previously revealed HUD features")
+	await dismiss_tutorial()
+	expect(not game.tutorial_panel.visible and not paused and not game.shop_panel.visible, "Old queued lessons cannot reopen after a reset")
+	game.reset_all_progress()
+	game.begin_campaign()
+	game.reset_all_progress()
+	expect(not paused and not game.tutorial_panel.visible, "Reset during the welcome releases the tutorial pause")
+	game.begin_campaign()
+	expect(game.tutorial_panel.current_step == "boas_vindas" and paused, "Reset during a lesson still allows the next new campaign to teach it")
+	await dismiss_tutorial()
+
+func test_farm_recovery_during_tutorial() -> void:
+	await fresh_game(false)
+	await dismiss_tutorial()
+	game.show_farm_hint("vida")
+	game.update_hud()
+	expect(game.farm_hint_panel.visible and not paused, "Wave 1 difficulty feedback remains informational during the tutorial")
+	expect(not game.farm_hint_button.is_visible_in_tree() and not game.shop_button.is_visible_in_tree(), "Wave 1 feedback does not offer Evolution before its lesson")
+	game.unlock_phase(1)
+	game.start_wave(1)
+	await dismiss_tutorial()
+	game.farm_hint_cooldown_remaining = 0.0
+	game.show_farm_hint("vida")
+	game.update_hud()
+	expect(game.farm_hint_button.is_visible_in_tree(), "Wave 2 difficulty feedback offers the unlocked previous wave")
+	game.farm_hint_button.pressed.emit()
+	expect(game.current_wave == 0 and game.farm_current_wave, "Early farm guidance returns from Wave 2 to Wave 1")
+	expect(game.wave_mode_button.is_visible_in_tree() and not game.wave_mode_button.disabled and game.wave_mode_button.text == "Retomar avanço", "Early farm exposes an actionable way to resume advancing")
+	expect(not game.tutorial_panel.is_revealed("modo") and not game.tutorial_panel.is_revealed("fases") and not game.previous_wave_button.is_visible_in_tree() and not game.next_wave_button.is_visible_in_tree(), "The recovery action does not prematurely reveal the strategy controls")
+	game.wave_mode_button.pressed.emit()
+	expect(not game.farm_current_wave and not game.wave_mode_button.is_visible_in_tree(), "Resume advancement exits early farm without marking the strategy lesson seen")
+	for next_wave in [1, 2]:
+		game.wave_spawned_count = game.get_current_wave_total()
+		game.wave_defeated_count = game.get_current_wave_total()
+		game.check_wave_completion()
+		expect(game.current_wave == next_wave, "Leaving early farm permits completion to advance to Wave %d" % (next_wave + 1))
+	expect(game.tutorial_panel.current_step == "loja_sem_derrota", "Wave 3 still introduces Evolution after early farming")
+	game.tutorial_panel.secondary_button.pressed.emit()
+	await process_frame
+	expect(game.tutorial_panel.current_step == "essencias" and game.essence_counter.visible, "Wave 3 still teaches collection after early farming")
+	await dismiss_tutorial()
+	game.wave_spawned_count = game.get_current_wave_total()
+	game.wave_defeated_count = game.get_current_wave_total()
+	game.check_wave_completion()
+	expect(game.current_wave == 3 and game.tutorial_panel.current_step == "estrategia" and game.tutorial_panel.completed, "Wave 4 still finishes the strategy tutorial after early farming")
+	await dismiss_tutorial()
 
 func test_legacy_save_and_cycles() -> void:
 	var legacy := ConfigFile.new()

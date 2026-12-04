@@ -1,6 +1,6 @@
 extends RefCounted
 
-# Catalogo das melhorias da loja. Cada lista em "costs" e "values" tem um valor por nivel (Nv1, Nv2, Nv3).
+# Catalogo dos aprimoramentos de Evolucao de XP. Cada lista em "costs" e "values" tem um valor por nivel (Nv1, Nv2, Nv3).
 # Percentuais ficam em "*_pct" (50 = 50%). O texto usa os valores do nivel via String.format().
 
 const MAX_LEVEL := 3
@@ -9,10 +9,10 @@ const GENERAL := "Geral"
 const UPGRADES := {
 	"fogo_multiplo": {
 		"element": "Fogo",
-		"name": "Disparo multiplo",
+		"name": "Disparo múltiplo",
 		"costs": [60, 120, 200],
 		"values": {"projectiles": [2, 3, 4]},
-		"text": "Lanca {projectiles} projeteis por ataque",
+		"text": "Até {projectiles} alvos por ataque (1 projétil por alvo)",
 	},
 	"fogo_queimadura": {
 		"element": "Fogo",
@@ -23,10 +23,10 @@ const UPGRADES := {
 	},
 	"fogo_explosao": {
 		"element": "Fogo",
-		"name": "Explosao",
+		"name": "Explosão",
 		"costs": [60, 120, 200],
 		"values": {"damage_pct": [40, 50, 60], "radius": [70, 90, 110]},
-		"text": "Impacto causa {damage_pct}% do dano a ate {radius}px",
+		"text": "Impacto causa {damage_pct}% do dano em até {radius}px",
 	},
 	"agua_afogamento": {
 		"element": "Agua",
@@ -40,28 +40,28 @@ const UPGRADES := {
 		"name": "Onda",
 		"costs": [60, 120, 200],
 		"values": {"length": [120, 160, 200], "damage_pct": [50, 60, 70]},
-		"text": "Onda atinge ate {length}px atras do alvo com {damage_pct}% do dano",
+		"text": "Onda atinge até {length}px atrás do alvo com {damage_pct}% do dano",
 	},
 	"agua_congelamento": {
 		"element": "Agua",
 		"name": "Congelamento",
 		"costs": [50, 100, 170],
 		"values": {"duration": [0.6, 0.9, 1.2]},
-		"text": "Acertar um inimigo ja lento o congela por {duration}s",
+		"text": "Acertar um inimigo já lento o congela por {duration}s",
 	},
 	"terra_lamacal": {
 		"element": "Terra",
 		"name": "Lamacal",
 		"costs": [40, 80, 140],
 		"values": {"duration": [3.0, 4.0, 5.0], "speed_pct": [50, 40, 30], "radius": [70, 70, 70]},
-		"text": "Deixa lama por {duration}s; quem passa anda a {speed_pct}% da velocidade",
+		"text": "Lama por {duration}s; inimigos andam a {speed_pct}% da velocidade",
 	},
 	"terra_tremor": {
 		"element": "Terra",
 		"name": "Tremor",
 		"costs": [60, 120, 200],
 		"values": {"damage_pct": [40, 50, 60], "radius": [80, 100, 120]},
-		"text": "Atordoa e causa {damage_pct}% do dano a ate {radius}px",
+		"text": "Atordoa e causa {damage_pct}% do dano em até {radius}px",
 	},
 	"terra_rachadura": {
 		"element": "Terra",
@@ -72,24 +72,24 @@ const UPGRADES := {
 	},
 	"ar_tufao": {
 		"element": "Ar",
-		"name": "Tufao",
+		"name": "Tufão",
 		"costs": [60, 120, 200],
 		"values": {"every": [6, 5, 4], "damage_pct": [150, 200, 250]},
-		"text": "A cada {every} ataques lanca um tufao com {damage_pct}% do dano que atravessa a fileira",
+		"text": "A cada {every} ataques lança um tufão com {damage_pct}% do dano que atravessa a fileira",
 	},
 	"ar_ricochete": {
 		"element": "Ar",
 		"name": "Ricochete",
 		"costs": [40, 80, 140],
 		"values": {"bounces": [1, 2, 3], "damage_pct": [70, 70, 70], "radius": [140, 140, 140]},
-		"text": "O golpe salta para {bounces} inimigo(s) proximo(s) com {damage_pct}% do dano",
+		"text": "O golpe salta para {bounces} inimigo(s) próximo(s) com {damage_pct}% do dano",
 	},
 	"ar_ventania": {
 		"element": "Ar",
 		"name": "Ventania",
 		"costs": [50, 100, 170],
 		"values": {"radius": [70, 100, 130]},
-		"text": "Espalha queimadura, afogamento e lentidao do alvo a ate {radius}px",
+		"text": "Espalha queimadura, afogamento e lentidão do alvo em até {radius}px",
 	},
 	"geral_alcance": {
 		"element": GENERAL,
@@ -107,7 +107,7 @@ const UPGRADES := {
 	},
 	"geral_ressonancia": {
 		"element": GENERAL,
-		"name": "Ressonancia",
+		"name": "Ressonância",
 		"costs": [120, 240, 360],
 		"values": {"bonus_pct": [15, 25, 35]},
 		"text": "+{bonus_pct}% de dano em inimigos sob qualquer efeito",
@@ -130,7 +130,7 @@ static func get_element(id: String) -> String:
 static func get_upgrade_name(id: String) -> String:
 	return get_upgrade(id).get("name", id)
 
-# Custo para comprar o nivel informado (1 a MAX_LEVEL); -1 quando nao existe.
+# XP necessario para evoluir ao nivel informado (1 a MAX_LEVEL); -1 quando nao existe.
 static func get_cost(id: String, target_level: int) -> int:
 	var costs: Array = get_upgrade(id).get("costs", [])
 	if target_level < 1 or target_level > costs.size():
@@ -152,3 +152,13 @@ static func describe(id: String, level: int) -> String:
 	for key in upgrade["values"]:
 		level_values[key] = get_value(id, key, level)
 	return String(upgrade["text"]).format(level_values)
+
+# Reutiliza somente os SVGs originais; cada card preserva a identidade do elemento.
+static func get_icon_path(id: String) -> String:
+	match id:
+		"geral_alcance": return "res://assets/ui/wave.svg"
+		"geral_recarga": return "res://assets/ui/cycle.svg"
+		"geral_ressonancia": return "res://assets/ui/level.svg"
+	var keys := {"Fogo": "fire", "Agua": "water", "Terra": "earth", "Ar": "air"}
+	var key: String = keys.get(get_element(id), "fire")
+	return "res://assets/elements/%s.svg" % key

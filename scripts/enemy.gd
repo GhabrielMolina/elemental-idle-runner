@@ -3,6 +3,13 @@ extends Node2D
 signal defeated(killed_by_attack: bool, killer_element: String)
 
 const STATUS_TICK_INTERVAL := 0.5
+const ELEMENT_TEXTURES := {
+	"Fogo": preload("res://assets/elements/fire.svg"),
+	"Agua": preload("res://assets/elements/water.svg"),
+	"Terra": preload("res://assets/elements/earth.svg"),
+	"Ar": preload("res://assets/elements/air.svg"),
+}
+const ELEMENT_COLORS := {"Fogo": Color("#ef654f"), "Agua": Color("#4bbbd8"), "Terra": Color("#c8925f"), "Ar": Color("#a6dfe8")}
 
 @export var max_health := 45
 @export var speed := 48.0
@@ -31,6 +38,8 @@ var damage_modifier: Callable
 @onready var health_bar: ProgressBar = $HealthBar
 @onready var leg_left: Line2D = $LegLeft
 @onready var leg_right: Line2D = $LegRight
+@onready var element_icon: Sprite2D = $ElementIcon
+@onready var element_name: Label = $ElementName
 var base_sprite_scale := Vector2.ONE
 var base_sprite_position := Vector2.ZERO
 var damage_tween: Tween
@@ -39,8 +48,9 @@ var walk_phase := 0.0
 var damage_active := false
 
 func _ready() -> void:
+	max_health = maxi(1, max_health)
 	health = max_health
-	base_speed = speed
+	base_speed = maxf(1.0, speed)
 	base_sprite_scale = sprite.scale
 	base_sprite_position = sprite.position
 	apply_element_color()
@@ -49,6 +59,8 @@ func _ready() -> void:
 	queue_redraw()
 
 func _process(delta: float) -> void:
+	if already_defeated:
+		return
 	for source in slow_effects.keys():
 		var effect: Vector2 = slow_effects[source]
 		effect.y -= delta
@@ -73,26 +85,32 @@ func _process(delta: float) -> void:
 	position.x -= base_speed * get_speed_multiplier() * delta
 
 func process_damage_over_time(delta: float) -> void:
+	if already_defeated:
+		return
+	# Processa todos os ticks devidos durante o tempo realmente ativo do efeito.
+	# Evita perder dano em 3x/frames longos e evita ticks depois da duracao.
 	if burn_timer > 0.0:
-		burn_timer = maxf(0.0, burn_timer - delta)
-		burn_tick_timer -= delta
-		if burn_tick_timer <= 0.0:
+		burn_tick_timer -= minf(delta, burn_timer)
+		while burn_tick_timer <= 0.00001 and not already_defeated:
 			burn_tick_timer += STATUS_TICK_INTERVAL
 			receive_damage(burn_tick_damage, "Fogo")
+		burn_timer = maxf(0.0, burn_timer - delta)
 	if drown_timer > 0.0 and not already_defeated:
-		drown_timer = maxf(0.0, drown_timer - delta)
-		drown_tick_timer -= delta
-		if drown_tick_timer <= 0.0:
+		drown_tick_timer -= minf(delta, drown_timer)
+		while drown_tick_timer <= 0.00001 and not already_defeated:
 			drown_tick_timer += STATUS_TICK_INTERVAL
 			receive_damage(drown_tick_damage, "Agua")
+		drown_timer = maxf(0.0, drown_timer - delta)
 
 # Retorna o dano final aplicado (depois de Ressonancia, Rachadura e vantagem elemental).
 func receive_damage(amount: int, source_element := "", push_distance := 0.0) -> int:
-	if already_defeated:
+	if already_defeated or is_queued_for_deletion() or amount <= 0:
 		return 0
 	var final_amount := amount
 	if damage_modifier.is_valid():
-		final_amount = roundi(amount * float(damage_modifier.call(self, source_element)))
+		final_amount = maxi(0, roundi(amount * float(damage_modifier.call(self, source_element))))
+	if final_amount <= 0:
+		return 0
 	if source_element != "":
 		last_damage_element = source_element
 	health = maxi(0, health - final_amount)
@@ -136,13 +154,14 @@ func check_drown_execution() -> void:
 	if float(health) <= max_health * drown_execute_ratio:
 		health = 0
 		last_damage_element = "Agua"
+		update_health_bar()
 		die(true)
 
 func apply_slow(factor: float, duration: float, source := "golpe") -> void:
 	if already_defeated or duration <= 0.0:
 		return
 	var current: Vector2 = slow_effects.get(source, Vector2(1.0, 0.0))
-	slow_effects[source] = Vector2(minf(current.x, factor), maxf(current.y, duration))
+	slow_effects[source] = Vector2(minf(current.x, clampf(factor, 0.05, 1.0)), maxf(current.y, duration))
 
 func apply_stun(duration: float, frozen := false) -> void:
 	if already_defeated or duration <= 0.0:
@@ -171,6 +190,8 @@ func has_spreadable_status() -> bool:
 
 # Ventania: repassa queimadura, afogamento e lentidao para outro inimigo.
 func copy_statuses_to(other: Node2D) -> void:
+	if not is_instance_valid(other) or other.is_queued_for_deletion() or other.already_defeated:
+		return
 	if burn_timer > 0.0:
 		other.apply_burn(burn_tick_damage, burn_timer)
 	if drown_timer > 0.0:
@@ -186,12 +207,13 @@ func clear_statuses() -> void:
 	drown_timer = 0.0
 
 func apply_element_color() -> void:
-	var color := Color("#ef654f")
-	match element:
-		"Agua": color = Color("#4bbbd8")
-		"Terra": color = Color("#b07a4b")
-		"Ar": color = Color("#a6dfe8")
-	sprite.self_modulate = color
+	var color: Color = ELEMENT_COLORS.get(element, ELEMENT_COLORS["Fogo"])
+	# Mantem o desenho hostil legivel; o simbolo e o nome identificam o elemento
+	# sem depender apenas de uma multiplicacao de cores sobre o SVG roxo.
+	sprite.self_modulate = Color.WHITE.lerp(color, 0.38)
+	element_icon.texture = ELEMENT_TEXTURES.get(element, ELEMENT_TEXTURES["Fogo"])
+	element_name.text = "Água" if element == "Agua" else element
+	element_name.add_theme_color_override("font_color", color)
 
 func setup_health_bar() -> void:
 	health_bar.max_value = max_health
@@ -210,12 +232,13 @@ func setup_health_bar() -> void:
 	health_bar.add_theme_stylebox_override("fill", fill)
 
 func update_health_bar() -> void:
+	health_bar.max_value = maxi(1, max_health)
 	health_bar.value = health
 	var fill := health_bar.get_theme_stylebox("fill") as StyleBoxFlat
 	if fill == null:
 		return
 	var health_ratio := float(health) / float(max_health)
-	fill.bg_color = Color("#68c17d") if health_ratio > 0.5 else (Color("#e5bd58") if health_ratio > 0.25 else Color("#df6255"))
+	fill.bg_color = Color("#e77d79") if health_ratio > 0.25 else Color("#f2ba73")
 
 func play_damage_feedback() -> void:
 	if damage_tween and damage_tween.is_valid():
@@ -254,6 +277,8 @@ func die(killed_by_attack := false) -> void:
 	already_defeated = true
 	set_process(false)
 	health_bar.visible = false
+	element_icon.visible = false
+	element_name.visible = false
 	clear_statuses()
 	queue_redraw()
 	if damage_tween and damage_tween.is_valid():
@@ -264,11 +289,18 @@ func die(killed_by_attack := false) -> void:
 	death_tween.set_parallel()
 	death_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	death_tween.tween_property(sprite, "scale", base_sprite_scale * 0.72, 0.28)
-	death_tween.tween_property(sprite, "modulate:a", 0.0, 0.28)
+	death_tween.tween_property(self, "modulate:a", 0.0, 0.28)
 	death_tween.set_parallel(false)
 	death_tween.tween_callback(queue_free)
 
 func _draw() -> void:
+	if already_defeated:
+		return
+	draw_set_transform(Vector2(0, 3), 0.0, Vector2(1.0, 0.24))
+	draw_circle(Vector2.ZERO, 24.0, Color(0.15, 0.05, 0.12, 0.4))
+	draw_set_transform(Vector2.ZERO)
+	draw_circle(Vector2(-38, -96), 12.0, Color("#14293e"))
+	draw_arc(Vector2(-38, -96), 12.0, 0.0, TAU, 24, ELEMENT_COLORS.get(element, Color.WHITE), 1.5, true)
 	if frozen_timer > 0.0:
 		draw_circle(Vector2(0, -36), 36.0, Color(0.65, 0.92, 1.0, 0.4))
 	var colors: Array[Color] = []

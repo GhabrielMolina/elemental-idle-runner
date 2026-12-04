@@ -30,15 +30,25 @@ func build_interface() -> void:
 	column.add_theme_constant_override("separation", 7)
 	column.custom_minimum_size.x = 240
 	scroll.add_child(column)
+	var header := HBoxContainer.new()
+	column.add_child(header)
 	var title := Label.new()
 	title.text = "PAINEL DE DEBUG"
 	title.add_theme_color_override("font_color", Color("#f3c969"))
-	column.add_child(title)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close_button := Button.new()
+	close_button.text = "×"
+	close_button.tooltip_text = "Fechar ferramentas [F1]"
+	close_button.pressed.connect(toggle)
+	header.add_child(close_button)
 	state_label = Label.new()
+	state_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(state_label)
 	speed_label = Label.new()
 	column.add_child(speed_label)
 	progress_label = Label.new()
+	progress_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(progress_label)
 	pause_button = Button.new()
 	pause_button.custom_minimum_size = Vector2(220, 34)
@@ -86,7 +96,7 @@ func build_interface() -> void:
 	reset_progress_button.text = "Zerar progresso"
 	reset_confirmation = ConfirmationDialog.new()
 	reset_confirmation.title = "Zerar todo o progresso?"
-	reset_confirmation.dialog_text = "Essa acao apagará niveis, XP, recursos, compras e fases desbloqueadas. O jogo voltara ao estado inicial."
+	reset_confirmation.dialog_text = "Essa acao apagará niveis, XP, recursos, evoluções e waves desbloqueadas. O jogo voltara ao estado inicial."
 	reset_confirmation.ok_button_text = "Confirmar e zerar"
 	reset_confirmation.cancel_button_text = "Cancelar"
 	reset_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -113,7 +123,17 @@ func update_display(state: String, speed: float, is_paused: bool, progress_text 
 	speed_button.text = "Velocidade: " + str(int(speed)) + "×"
 	pause_button.text = "Continuar" if is_paused else "Pausar"
 
+func toggle() -> void:
+	visible = not visible
+	if visible:
+		main_controller.update_debug()
+		pause_button.grab_focus()
+	else:
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused != null and is_ancestor_of(focused):
+			focused.release_focus()
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F1:
-		visible = not visible
+		toggle()
 		get_viewport().set_input_as_handled()

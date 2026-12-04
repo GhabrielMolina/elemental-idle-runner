@@ -1,278 +1,120 @@
 # Elemental Idle Runner
 
-## Visao geral
+Auto-battler 2D em esteira, desenvolvido em **Godot 4.7 / GDScript**. O Avatar ataca automaticamente; o jogador escolhe os quatro elementos, coleta essências e aplica XP em evoluções para enfrentar waves mais fortes.
 
-Elemental Idle Runner e um auto-battler 2D side-scroller feito com Godot 4.7 e GDScript. O Avatar escolhe elementos, ataca automaticamente, coleta essencias manualmente e percorre ondas infinitas em cinco regioes.
+## Executar
 
-A cena principal e `res://scenes/Main.tscn`.
+1. Abra `project.godot` no Godot **4.7.2** (versão usada na validação).
+2. Abra `scenes/Main.tscn` e pressione **F5**.
+3. Na primeira execução, acompanhe o tutorial por wave. A interface apresenta os controles gradualmente, conforme a sequência abaixo.
 
-## Como executar
-
-1. Abra a pasta na Godot 4.7.
-2. Pressione `F5` para iniciar o projeto ou `F6` com `Main.tscn` aberta.
-3. Consulte o painel **Debugger** e o console da Godot para erros de execucao.
-
-A campanha comeca pela tela inicial, no botao `Iniciar jornada`.
-O seletor `Selecionar fase` fica sempre visivel na HUD. No inicio, apenas a Fase 1 esta liberada; cada fase seguinte e desbloqueada ao vencer a wave da fase anterior, inclusive no modo Farmar. Desbloqueios sao salvos entre partidas em `user://progress.cfg`. Durante a partida, selecionar uma fase ja liberada limpa a wave atual, restaura a vida do Avatar e inicia a regiao escolhida, preservando XP e melhorias.
-
-## Estrutura
-
-### Cenas
-
-- `scenes/Main.tscn`: fundo, tiles, Avatar e coordenacao da campanha. HUD e telas sao criadas por `main.gd`.
-- `scenes/Player.tscn`: Avatar, `Sprite2D` e `HealthBar`.
-- `scenes/Enemy.tscn`: inimigo reutilizavel, `Sprite2D` e barra de vida individual.
-- `scenes/Projectile.tscn`: projeteis elementais; textura e impacto sao configurados por `projectile.gd`.
-- `scenes/Essence.tscn`: essencia coletavel.
-- `scenes/DebugPanel.tscn`: controles de teste.
-- `scenes/ShopPanel.tscn`: loja de melhorias da sessao.
-- `scenes/TutorialPanel.tscn`: dicas do tutorial progressivo.
-- `scenes/Tornado.tscn` e `scenes/MudPatch.tscn`: efeitos visuais de melhorias.
-
-### Scripts principais
-
-- `scripts/main.gd`: campanha, waves, spawn, combate, HUD, mapas, transicoes e Game Over.
-- `scripts/player.gd`: vida, elementos, recargas, XP, niveis e melhorias.
-- `scripts/enemy.gd`: vida, movimento, elementos, status, dano e morte.
-- `scripts/projectile.gd`: movimento e sinal de impacto.
-- `scripts/essence.gd`: movimento da essencia.
-- `scripts/debug_panel.gd`: pausa, velocidade, spawn manual, XP e reinicio.
-- `scripts/shop_panel.gd` e `scripts/upgrade_catalog.gd`: loja e catalogo de melhorias.
-- `scripts/tutorial_panel.gd`: tutorial progressivo; revela a HUD aos poucos e mostra dicas que pausam o jogo.
-- `scripts/tornado.gd`, `scripts/mud_patch.gd` e `scripts/area_effect.gd`: efeitos especiais visuais.
-
-### Assets
-
-- Personagens: `assets/characters/`.
-- Projeteis: `assets/projectiles/`.
-- Essencia: `assets/items/`.
-- Mapas: `assets/environment/water/`, `earth/`, `fire/`, `air/` e `equilibrium/`.
-
-Cada mapa possui `background.svg` e `ground.svg`.
-
-## Campanha infinita e modo de wave
-
-As configuracoes ficam como propriedades exportadas no no `Main` de `Main.tscn`, em `scripts/main.gd`:
-
-```gdscript
-min_spawn_interval = 8.0
-max_spawn_interval = 10.0
-enemies_per_group = 4
-group_enemy_spacing = 100.0
-wave_enemy_counts = [12, 15, 18, 21, 24]
-wave_element_options = ["Agua", "Terra", "Fogo", "Ar", "Fogo,Agua,Terra,Ar"]
-enemy_health_per_wave = 50
-wave_enemy_count_per_cycle = 3
-tutorial_first_wave_enemy_count = 8
-```
-
-As cinco regioes e suas configuracoes iniciais sao:
-
-1. **Floresta de Agua**: 12 inimigos de Agua.
-2. **Montanha de Terra**: 15 inimigos de Terra.
-3. **Vulcao de Fogo**: 18 inimigos de Fogo.
-4. **Templo do Ar**: 21 inimigos de Ar.
-5. **Santuario do Equilibrio**: 24 inimigos, escolhidos entre os quatro elementos a cada spawn.
-
-O botao `Modo: Progredir` avanca automaticamente para a proxima wave quando todos os inimigos foram gerados e derrotados. Ao fim da quinta regiao, o jogo continua na primeira regiao, com dificuldade maior. O botao alterna para `Modo: Farmar`, que repete a wave atual ao termina-la; pode ser alternado durante uma wave. Nao ha tela de fase concluida ou de vitoria, entao o combate continua ate o Avatar ser derrotado.
-
-Os inimigos aparecem simultaneamente em grupos de ate 4, em fila horizontal, com 100 pixels entre cada um para evitar que se sobreponham. A pausa entre grupos e de 8-10 segundos. Assim, a primeira wave de 12 inimigos chega em tres grupos distintos. A cada wave, a vida base do inimigo aumenta em 5; em cada volta completa pelas cinco regioes, cada wave tambem recebe mais 3 inimigos. O mapa e trocado por `apply_map()` e usa um fade curto durante a transicao.
-
-## Repetir a fase atual
-
-O botao `Tentar novamente` da derrota chama `retry_current_wave()`:
-
-- Mantem a wave em que o Avatar morreu.
-- Limpa inimigos, projeteis e efeitos da tentativa anterior.
-- Restaura a vida e as recargas do Avatar.
-- Restaura as essencias existentes no inicio da wave.
-- Descarta essencias coletadas somente durante a tentativa perdida.
-- Zera os contadores locais da wave.
-
-A vida atual e os demais recursos permanecem entre fases quando o jogador avanca normalmente. O reinicio do painel de debug inicia uma nova campanha na Wave 1.
-
-## Barras de vida
-
-`Player.tscn` e `Enemy.tscn` possuem um `ProgressBar` filho chamado `HealthBar`.
-
-- A barra do Avatar tem aproximadamente 84 pixels.
-- A barra dos inimigos tem aproximadamente 54 pixels.
-- Nenhuma barra exibe numeros.
-- O valor usa `health` e `max_health` reais.
-- Verde: acima de 50%.
-- Amarelo: entre 25% e 50%.
-- Vermelho: abaixo de 25%.
-
-Para mudar a posicao ou o tamanho, selecione `HealthBar` na cena correspondente. As cores e estilos sao criados em `setup_health_bar()` dos scripts `player.gd` e `enemy.gd`. A barra do inimigo e ocultada no inicio de `die()`.
-
-## Balanceamento
-
-### Avatar
-
-No `Player` de `Player.tscn` ou `Main.tscn`:
-
-- `max_health`: vida maxima.
-- `fire_damage`, `water_damage`, `earth_damage`, `air_damage`: dano base.
-- `fire_cooldown`, `water_cooldown`, `earth_cooldown`, `air_cooldown`: tempo entre ataques.
-- `fire_range`, `water_range`, `earth_range`, `air_range`: alcance.
-- `level_xp_thresholds`: XP necessario para os niveis seguintes.
-- `element_unlock_levels`: nivel de liberacao de Agua, Terra e Ar.
-- `max_level_damage_multiplier`: bonus de dano no nivel maximo.
-- `water_slow_factor`, `water_slow_duration`, `earth_stun_duration` e `air_push_distance`: efeitos basicos.
-
-Diminuir cooldown aumenta a frequencia de ataques; aumentar `max_health` permite sobreviver a mais contatos.
-
-### Inimigo
-
-Em `Enemy.tscn`:
-
-- `max_health`: vida padrao.
-- `speed`: velocidade de movimento.
-- `contact_damage`: dano de contato.
-- `element`: cor e elemento padrao.
-
-O `Main` substitui `element` quando cria inimigos de uma wave.
-
-### Spawn e esteira
-
-No No no `Main`:
-
-- `min_spawn_interval` e `max_spawn_interval`: faixa da pausa entre grupos.
-- `enemies_per_group`: quantidade maxima de inimigos por grupo.
-- `group_enemy_spacing`: distancia entre inimigos enfileirados no mesmo grupo.
-- `wave_enemy_counts`: quantidade inicial de inimigos por regiao.
-- `enemy_health_per_wave`: aumento da vida base por wave.
-- `wave_enemy_count_per_cycle`: aumento de inimigos por wave a cada volta completa pelas regioes.
-- `tutorial_first_wave_enemy_count`: inimigos da Wave 1 enquanto o tutorial esta ativo; `0` usa a quantidade normal.
-- `belt_speed`: velocidade visual da esteira, inicialmente `56.0`.
-- A velocidade base dos inimigos esta em `Enemy.tscn` como `48.0`.
-
-O spawn nao e um `Timer`: `enemy_timer` e decrementado em `_process()` e recebe novo valor aleatorio apos cada inimigo.
-
-### Essencias, XP e loja
-
-- `Essence.tscn`: `speed` controla a movimentacao da essencia.
-- `Main`: `min_xp_per_kill` e `max_xp_per_kill` controlam XP por abate.
-- `Player`: `element_xp`, `level_xp_thresholds` e `upgrade_levels` controlam progressao da sessao.
-- `upgrade_catalog.gd`: nomes, custos e valores das melhorias.
-
-A tecla `P` abre a loja e pausa a simulacao. O painel de debug possui controles de XP, vida dos inimigos e zerar progresso.
+A arena usa resolução lógica **960 × 540**, `canvas_items` e aspecto `keep`. Janelas maiores escalam a interface sem alterar distâncias de combate. Os SVGs originais de `assets/` foram preservados.
 
 ## Controles
 
-- `1`, `2`, `3`, `4`: selecionar Fogo, Agua, Terra e Ar quando liberados.
-- `E`: coletar essencia proxima.
-- `Q`: consumir tres essencias e ativar bonus manual.
-- Botao `Modo: Progredir` / `Modo: Farmar`: escolher entre avancar ou repetir a wave atual.
-- `P`: abrir/fechar loja.
-- `Esc`: fechar loja.
-- `F1`: abrir/fechar painel de debug.
-
-Durante o tutorial, `E` e `Q` so funcionam depois que as essencias aparecem (Wave 3) e `P` depois que a loja aparece.
-
-O painel de debug permite pausar, alternar `1x`, `2x` e `3x`, gerar inimigo, testar XP, ajustar vida dos inimigos, pular o tutorial e reiniciar a campanha na Wave 1.
-
-## Telas e fluxo
-
-- `show_start_screen()`: tela inicial e botao `Iniciar jornada`.
-- `check_wave_completion()`: inicia a proxima wave ou repete a atual conforme o modo escolhido.
-- `handle_defeat()`: mostra a derrota e `Tentar novamente`.
-- `build_hud()` e `update_hud()`: constroem e atualizam a HUD de combate.
-
-Todas as telas reutilizam `defeat_overlay`, mantendo a interface simples e consistente.
-
-## Animacoes e feedback visual
-
-O Avatar e os inimigos usam um ciclo procedural de caminhada em seus scripts. As pernas visuais `LegLeft` e `LegRight` alternam a rotacao enquanto o personagem esta ativo. O sprite tambem recebe uma oscilacao pequena, sem alterar a posicao logica usada pelo combate.
-
-A prioridade visual e: morte, dano, ataque, caminhada e parado. Tweens anteriores sao encerrados antes de iniciar uma reacao concorrente. Dano interrompe ataque/caminhada temporariamente; ao terminar, o personagem retorna ao ciclo. Inimigos atordoados param a caminhada e inimigos mortos interrompem o processamento antes do fade de morte.
-
-- Avatar: `play_attack_feedback()` e `play_damage_feedback()` em `scripts/player.gd`.
-- Inimigo: `play_damage_feedback()` e `die()` em `scripts/enemy.gd`.
-- Membros visuais: `LegLeft` e `LegRight` em `Player.tscn` e `Enemy.tscn`.
-
-## HUD atual
-
-A HUD principal e construida em `build_hud()` de `scripts/main.gd`:
-
-- Superior esquerdo: nivel, XP, wave, regiao e barra de progresso da fase.
-- Superior direito: contador compacto de essencias e botao `P Loja`.
-- Parte inferior: quatro botoes compactos com icones SVG e teclas `1` a `4`; o botao selecionado recebe escala e destaque.
-- Dica contextual: `E Coletar`, `Q Bonus` e `F1 Debug`; E e Q ganham destaque quando podem ser usados.
-- Bonus: painel visual temporario, exibido somente enquanto o bonus estiver ativo.
-
-A vida do Avatar foi removida da HUD principal porque continua visivel na `HealthBar` flutuante de `Player.tscn`. Os textos de recarga tambem nao sao adicionados visualmente; os timers continuam funcionando em `player.gd`.
-
-A HUD nao possui um painel permanente separado para o elemento selecionado: a selecao e indicada diretamente pelo botao elemental correspondente. `layout_element_bar()` centraliza os botoes visiveis e ajusta a largura da barra.
-
-Em um jogo novo, o tutorial progressivo esconde partes da HUD ate a Wave 4; veja a secao abaixo.
-
-Os icones elementais ficam em `assets/elements/` e sao associados pela constante `ELEMENT_TEXTURES` de `main.gd`. Para trocar um icone, substitua o SVG mantendo o mesmo caminho ou atualize essa constante.
-
-## Tutorial progressivo
-
-Um jogo novo comeca com a HUD vazia: so o botao de Fogo. Cada parte aparece junto com uma dica que pausa o jogo; o controle novo pulsa enquanto a dica esta aberta. A logica fica em `scripts/tutorial_panel.gd`, e o `main.gd` consulta `is_hud_feature_visible()` para montar a HUD.
-
-| Momento | O que aparece |
+| Controle | Ação |
 |---|---|
-| Inicio da Wave 1 | So o botao de Fogo; nao surgem essencias. Dica de boas-vindas. A Wave 1 tem 8 inimigos em vez de 12. |
-| Elemento liberado por nivel | O botao do elemento, com dica de tecla, efeito e vantagem elemental. |
-| Inicio da Wave 2 | Painel de nivel, XP, wave e regiao. |
-| Primeira derrota | Botao da loja e tecla `P`; a dica tem o botao `Abrir loja`. |
-| Inicio da Wave 3 | Essencias, contador e teclas `E`/`Q`. |
-| Inicio da Wave 4 | Botao de modo Progredir/Farmar e seletor de fase. O tutorial termina e a HUD fica completa. |
+| `1`, `2`, `3`, `4` ou ícones inferiores | Selecionar Fogo, Água, Terra ou Ar quando desbloqueados. O disparo é automático. |
+| **E — Coletar** | Recolher uma essência próxima ao Avatar. Cada cristal vale uma carga. |
+| **Q — Bônus** | Consumir **3 cargas** para dobrar o dano por **5 segundos** de simulação. |
+| **P / Esc** | Abrir/fechar **Evolução de XP**, que também pausa o combate. |
+| **< Voltar** | Retornar à wave anterior desbloqueada e ativar o modo Farmar. |
+| **Avançar >** | Acessar a próxima wave já desbloqueada. |
+| **Farmar / Progredir** | Repetir a wave concluída ou avançar automaticamente. |
+| **F1** | Abrir/fechar ferramentas de teste. |
 
-- Se o jogador chegar a Wave 3 sem perder, a loja aparece no inicio dela.
-- Enquanto o tutorial estiver ativo, cada nova derrota faz o botao da loja pulsar se houver melhoria compravel.
-- Durante o tutorial, elementos bloqueados ficam escondidos; depois dele voltam a aparecer com `Nv. X`.
-- A dica nunca abre por cima da loja: abrir a loja fecha a dica atual, e as dicas pendentes aparecem quando a loja fecha.
-- Os textos ficam em `STEPS` e `ELEMENT_TIPS`; a vantagem citada nas dicas de elemento vem de `element_advantages` do `Player`.
+Trocar elementos preserva a recarga do ataque em andamento. Manter uma tecla pressionada não dispara ataques adicionais. Os rótulos e as cores base de E/Q permanecem fixos; indicadores visuais e contadores curtos mostram o estado. A HUD usa ícones e barras, com explicações ao passar o mouse sobre os controles. O painel F1 aparece acima da HUD e permanece acessível durante a pausa.
 
-O botao `Pular tutorial` do painel de debug libera toda a HUD. `Zerar progresso` reinicia o tutorial.
+### Tutorial progressivo
 
-## Persistencia e novo jogo
+| Momento | Apresentação |
+|---|---|
+| Wave 1 | Boas-vindas, combate automático e Fogo. |
+| Wave 2 | Painéis de XP e progresso da wave. |
+| Primeira derrota | Evolução de XP; a dica aparece ao tentar novamente. |
+| Wave 3 | Evolução de XP, caso ainda não tenha sido apresentada, e essências com E/Q. |
+| Wave 4 | Modo Farmar/Progredir e navegação entre waves desbloqueadas. |
 
-O progresso permanente e salvo em `user://progress.cfg` usando `ConfigFile`. O arquivo nao fica dentro de `res://`.
+Os elementos continuam sendo liberados por nível. Saves com o tutorial concluído mantêm os controles disponíveis. **F1 → Zerar progresso** também apaga as etapas vistas e restaura essa sequência desde a Wave 1; **Reiniciar partida** preserva o tutorial já aprendido.
 
-Sao persistidos:
+Se uma dica de dificuldade levar ao farm antes da Wave 4, o botão **Retomar avanço** permite sair da repetição e continuar a jornada. A apresentação completa dos controles de estratégia permanece na Wave 4.
 
-- Fase atual e fase selecionada.
-- Fases desbloqueadas.
-- Modo Progredir ou Farmar.
-- XP, nivel e elemento selecionado.
-- XP elemental e melhorias compradas.
-- Quantidade de essencias persistentes.
-- Tutorial: partes da HUD reveladas, dicas ja vistas e conclusao.
+## XP, evolução e essências
 
-Um save criado antes do tutorial e que ja tem progresso (nivel, XP, fases ou melhorias) abre com o tutorial concluido.
+Cada eliminação concede a mesma recompensa a dois registros, até o limite do nível:
 
-O carregamento acontece no `_ready()` de `scripts/main.gd`, antes da tela inicial. O botao `Jogar` usa a fase selecionada e os dados carregados; ele nao reinicia automaticamente na Wave 1 quando existe progresso.
+- **XP de nível permanente:** libera Água no nível 2, Terra no 3 e Ar no 4. Os limiares acumulados são 100, 200, 300 e 400 XP; o nível 5 concede +25% de dano. Aplicar evoluções nunca reduz esse XP.
+- **XP elemental disponível:** pertence ao elemento do golpe final e evolui seus cards. Continua acumulando no nível máximo. Os cards Gerais usam a soma dos saldos, descontando primeiro do maior.
+- **Essências:** cristais coletados com E. São cargas para Q, separadas dos dois registros de XP.
 
-O botao `Zerar progresso` do painel de debug abre uma confirmacao. Ao confirmar, `reset_all_progress()` remove `user://progress.cfg`, restaura a campanha, XP, nivel, melhorias, recursos, modo, fase inicial e tutorial, salva um estado novo e retorna ao menu. Configuracoes do projeto, como resolucao, nao sao alteradas.
+O painel **Evolução de XP** apresenta cinco categorias com ícones, nível atual, próximo efeito, custo e saldo. Um clique aplica um nível quando há XP suficiente. Cards indisponíveis explicam o requisito e continuam acessíveis por teclado.
 
-## Ciclos e vida dos inimigos
+## Waves e recuperação
 
-As waves usam grupos de ate quatro inimigos, com `enemies_per_group`, `group_enemy_spacing` e os intervalos `min_spawn_interval`/`max_spawn_interval` configurados no `Main`.
+A campanha repete cinco regiões, mantendo a numeração real das waves. Apenas eliminações contam para concluir uma wave. Inimigos que encostam no Avatar causam dano, não concedem XP e são repostos até a meta de eliminações ser cumprida.
 
-A vida e calculada em `get_enemy_max_health()`:
+Morrer, tentar novamente ou trocar de wave mantém XP, evoluções e cargas restantes. A tentativa começa com vida cheia, sem efeitos/projéteis antigos, recargas zeradas e contador de eliminações em zero. Cargas já consumidas por Q não reaparecem.
 
-```gdscript
-vida = enemy_health_per_wave * (current_wave + 1)
+A derrota oferece **Tentar novamente**, **Voltar e farmar** e **Evolução de XP**. Durante o combate, uma dica dispensável sugere farm quando há queda rápida de vida ou muito tempo sem eliminações. Duas derrotas na mesma wave também produzem orientação explícita. A dica não troca a wave nem pausa o jogo por conta própria.
+
+### Curva inicial
+
+| Wave | Região / inimigos | Eliminações | HP | Velocidade (px/s) | Dano de contato | Grupo máximo | XP por eliminação |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | Floresta de Água / Água | 8 | 44 | 40 | 8 | 2 | 12–16 |
+| 2 | Montanha de Terra / Terra | 10 | 64 | 43 | 10 | 2 | 14–18 |
+| 3 | Vulcão de Fogo / Fogo | 12 | 100 | 46 | 12 | 3 | 16–20 |
+| 4 | Templo do Ar / Ar | 14 | 148 | 49 | 14 | 4 | 18–22 |
+| 5 | Santuário do Equilíbrio / mistos | 16 | 205 | 52 | 16 | 4 | 20–24 |
+
+Espaçamento: 150 px. Intervalo entre grupos: 10–11 s na Wave 1; 9–10 s nas demais. O primeiro grupo aparece após 1,2 s. Após a apresentação das essências pelo tutorial, elas surgem a cada 6 s, com a primeira em 2,5 s do início da wave.
+
+A cada ciclo completo, a meta aumenta em duas eliminações por região; velocidade aumenta 1,5 px/s (limite 64) e dano de contato aumenta 2. O incremento de HP por ciclo é `último_HP - primeiro_HP + round(primeiro_HP * crescimento)`: com os valores atuais, +179 HP. A Wave 6 começa com 223 HP, sem regressão para a dificuldade inicial.
+
+## Onde ajustar no Inspector
+
+Selecione **Main** em `scenes/Main.tscn`:
+
+- **Ritmo das waves:** contagens, grupos, espaçamento e intervalos.
+- **Atributos e recompensas:** HP, velocidades, dano, XP e frequência de essências.
+- **Ajuda para farm:** derrotas, tempo sem eliminação, janela de dano e intervalo entre dicas.
+
+Selecione **Player** para danos, alcances, recargas, vida, limiares e desbloqueios. Os custos e efeitos dos cards ficam em `scripts/upgrade_catalog.gd`.
+
+A HUD é criada por código, seguindo a arquitetura original. Para inspecioná-la durante a execução, use a árvore **Remote → Main → HUD → Interface**. O debug fica em **Remote → Main → DebugLayer → DebugPanel**; confira **Layer = 20** em `DebugLayer`. As instruções completas de cenas, diagnóstico e checklist estão em [docs/IMPLEMENTACAO_FINAL.md](docs/IMPLEMENTACAO_FINAL.md).
+
+## Testes reproduzíveis
+
+Com Python 3 e Godot no PATH:
+
+```bash
+python tests/run_tests.py --balance
 ```
 
-Com `enemy_health_per_wave = 50`, a primeira passagem usa 50, 100, 150, 200 e 250 HP. Depois da quinta regiao, `current_wave` continua aumentando e a vida segue 300, 350, 400 e assim por diante. Inimigos criados pelo debug usam a mesma formula da fase atual, salvo quando o campo de teste de vida e usado explicitamente.
+No Windows, informe o executável se necessário:
 
-O painel de debug mostra fase, ciclo e vida efetiva dos inimigos.
+```powershell
+py tests/run_tests.py --godot "C:\Godot\Godot_v4.7.2-stable_win64_console.exe" --balance
+```
 
-## Menu e instrucoes
+Os testes usam cenas reais e uma pasta temporária isolada para `user://`, sem alterar o save da partida. Consulte [tests/README.md](tests/README.md) e [docs/VALIDACAO.md](docs/VALIDACAO.md) para cobertura, resultados e limites da simulação.
 
-O menu inicial e criado em `build_hud()` e usa `assets/ui/menu_art.svg`. Ele apresenta `Jogar` e `Instrucoes`. A tela de instrucoes reutiliza o overlay central e descreve combate, essencias, bonus, progressao, loja e controles reais.
+## Persistência e estrutura
 
-Os novos icones de interface ficam em `assets/ui/`:
+O save continua em `user://progress.cfg`, usando `ConfigFile`. A versão 2 acrescenta a maior wave desbloqueada e migra saves anteriores, preservando XP, evoluções, essências e tutorial. Um save com progresso anterior ao tutorial continua com a interface liberada.
 
-- `menu_art.svg`: arte principal do menu.
-- `level.svg`, `wave.svg` e `cycle.svg`: simbolos de progressao.
-- `shop.svg`: icone da loja.
-- `help.svg`: icone reservado para ajuda.
+| Arquivo | Responsabilidade |
+|---|---|
+| `scripts/main.gd` | Waves, spawn, recursos, recuperação, HUD e persistência. |
+| `scripts/player.gd` | Ataques, recargas, transações de XP, níveis e evoluções. |
+| `scripts/enemy.gd` | Movimento, dano, status, morte e identificação elemental. |
+| `scripts/projectile.gd`, `scripts/tornado.gd` | Impactos únicos, inclusive em frames longos. |
+| `scripts/shop_panel.gd` | Painel visual de Evolução de XP. Caminho interno mantido para compatibilidade. |
+| `scripts/tutorial_panel.gd` | Tutorial por wave, revelação gradual da HUD, pausas e persistência das etapas. |
+| `scripts/ui_theme.gd` | Estilos, cores e barras compartilhados da HUD. |
 
-O botao `P Loja` abre a loja existente, e `Esc` ou `P` fecha. A loja opera em `PROCESS_MODE_ALWAYS` para continuar interativa enquanto a simulacao esta pausada.
+**F1 → Zerar progresso** é a única ação que apaga XP e evoluções, após confirmação. **Reiniciar partida** volta à Wave 1 mantendo a progressão.
+
+## Exportação Web
+
+A pasta `export-web/` contém o export anterior do repositório. Após validar a versão no editor, instale os templates da mesma versão do Godot e reexporte pelo preset **Web** para `export-web/index.html`. Alterar os scripts não atualiza um `.pck` já exportado. Esta revisão entrega o projeto-fonte; não substitui os binários de exportação existentes.

@@ -1,58 +1,56 @@
 extends PanelContainer
 
-# Tutorial progressivo: a HUD comeca vazia e cada parte aparece junto com uma dica que pausa o jogo.
-# O main.gd consulta is_revealed() para montar a HUD e avisa os eventos (inicio de wave, derrota, novo elemento).
-
+# Tutorial progressivo: cada wave apresenta uma parte da HUD.
+# Os IDs internos antigos continuam validos para os saves e para o main.gd.
 const FEATURES := ["progresso", "loja", "essencias", "modo", "fases"]
-# Indice da wave (0 = Wave 1) -> dica mostrada no inicio dela.
+# Indice da wave (0 = Wave 1) -> dica apresentada ao chegar nela.
 const WAVE_STEPS := {0: "boas_vindas", 1: "progresso", 2: "essencias", 3: "estrategia"}
-# "reveal" libera partes da HUD; "highlight" so faz pulsar controles que ja estao visiveis.
 const STEPS := {
 	"boas_vindas": {
-		"title": "Bem-vindo, Avatar!",
-		"text": "Voce ataca sozinho todo inimigo que entra no alcance. Nao deixe que eles encostem em voce: cada toque tira vida da barra acima da sua cabeca.",
-		"button": "Comecar",
+		"title": "Você escolhe. O Avatar ataca.",
+		"text": "O Avatar ataca sozinho quando um inimigo entra no alcance. Use 1–4 ou os ícones para escolher um elemento liberado.",
+		"button": "Começar",
 		"highlight": ["elemento_Fogo"],
 	},
 	"progresso": {
-		"title": "Seu progresso",
-		"text": "Aqui em cima ficam seu nivel, o XP e o progresso da wave atual. A cada wave os inimigos ficam mais resistentes.",
+		"title": "XP e progresso da wave",
+		"text": "XP de nível libera elementos; XP elemental evolui ataques. A barra da wave conta eliminações desta tentativa, separadas do XP.",
 		"reveal": ["progresso"],
 	},
 	"loja": {
-		"title": "Voce foi derrotado",
-		"text": "Calma: o XP que voce ganhou continua seu. Cada elemento junta o proprio XP, que compra melhorias na Loja. Fortaleca seus ataques e tente de novo.",
+		"title": "Seu XP continua com você",
+		"text": "A derrota preserva seu XP e suas evoluções. Use P para abrir Evolução de XP e fortalecer os ataques pelos cards.",
 		"reveal": ["loja"],
-		"button": "Abrir loja",
+		"button": "Evolução de XP",
 		"secondary": "Depois",
 	},
 	"loja_sem_derrota": {
-		"title": "Loja liberada",
-		"text": "Cada elemento junta o proprio XP, que compra melhorias na Loja (tecla P). Use-as para encarar inimigos mais fortes.",
+		"title": "Evolua seus ataques",
+		"text": "Use P para abrir Evolução de XP e aplicar XP elemental nos cards. Evoluir um ataque não reduz seu nível.",
 		"reveal": ["loja"],
-		"button": "Abrir loja",
+		"button": "Evolução de XP",
 		"secondary": "Depois",
 	},
 	"essencias": {
-		"title": "Essencias",
-		"text": "Essencias aparecem no caminho. Aperte E quando uma estiver perto do Avatar. Com 3 essencias, aperte Q para causar dano dobrado por 5 segundos.",
+		"title": "E — Coletar   •   Q — Bônus",
+		"text": "E recolhe um cristal próximo e concede 1 carga, separada do XP. Com 3 cargas, Q ativa dano ×2 por 5 segundos.",
 		"reveal": ["essencias"],
 	},
 	"estrategia": {
-		"title": "Ultima licao",
-		"text": "Travou em uma fase? Troque o Modo para Farmar e repita a wave para juntar XP, ou volte a uma fase ja liberada no seletor. Agora voce conhece tudo. Boa jornada!",
+		"title": "Volte para se fortalecer",
+		"text": "Use < Voltar para repetir uma wave e farmar XP e essências. Evolua com P e use Avançar > para retornar a uma wave já liberada.",
 		"reveal": ["modo", "fases"],
-		"button": "Vamos la",
+		"button": "Vamos lá",
 	},
 }
 # Dicas dos elementos liberados por nivel; a vantagem elemental vem de Player.element_advantages.
 const ELEMENT_TIPS := {
 	"Agua": {"key": 2, "effect": "deixa os inimigos lentos"},
-	"Terra": {"key": 3, "effect": "bate forte, atordoa os inimigos"},
-	"Ar": {"key": 4, "effect": "ataca rapido, empurra os inimigos"},
+	"Terra": {"key": 3, "effect": "causa dano alto e atordoa os inimigos"},
+	"Ar": {"key": 4, "effect": "ataca rápido e empurra os inimigos"},
 }
 const DEFAULT_BUTTON := "Entendi"
-const PULSE_SCALE := Vector2(1.1, 1.1)
+const PULSE_SCALE := Vector2(1.025, 1.025)
 const PULSE_TIME := 0.35
 
 var main_controller: Node
@@ -72,15 +70,18 @@ var secondary_button: Button
 func setup(controller: Node) -> void:
 	main_controller = controller
 	build_interface()
+	get_viewport().size_changed.connect(layout_interface)
+	layout_interface()
 
 func build_interface() -> void:
-	position = Vector2(340, 150)
-	custom_minimum_size = Vector2(400, 0)
+	name = "TutorialPanel"
+	z_index = 60
+	custom_minimum_size = Vector2(460, 0)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#162d42", 0.96)
+	style.bg_color = Color("#102535", 0.99)
 	style.border_color = Color("#f3c969")
 	style.set_border_width_all(2)
-	style.set_corner_radius_all(7)
+	style.set_corner_radius_all(10)
 	add_theme_stylebox_override("panel", style)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 18)
@@ -98,8 +99,10 @@ func build_interface() -> void:
 	column.add_child(title_label)
 	text_label = Label.new()
 	text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text_label.custom_minimum_size = Vector2(364, 0)
-	text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text_label.custom_minimum_size = Vector2(424, 0)
+	text_label.add_theme_font_size_override("font_size", 15)
+	text_label.add_theme_color_override("font_color", Color("#e4edf2"))
+	text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	column.add_child(text_label)
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -127,7 +130,7 @@ func is_showing() -> bool:
 func on_wave_started(wave_index: int) -> void:
 	if completed:
 		return
-	# Quem passa da Wave 2 sem perder ganha a loja no inicio da Wave 3.
+	# Quem chega a Wave 3 sem perder aprende a evoluir antes da dica de essencias.
 	if wave_index >= 2 and not is_revealed("loja"):
 		enqueue("loja_sem_derrota")
 	for step_wave in WAVE_STEPS:
@@ -155,9 +158,9 @@ func enqueue(step_id: String) -> void:
 		return
 	pending.append(step_id)
 
-# Mostra a proxima dica da fila; nunca abre por cima da loja nem fora da campanha.
+# Mostra a proxima dica sem cobrir a derrota ou o painel de evolucao.
 func try_show_next() -> void:
-	if visible or main_controller == null or not main_controller.campaign_started or main_controller.is_shop_open():
+	if visible or main_controller == null or not main_controller.campaign_started or main_controller.game_over or main_controller.is_shop_open():
 		return
 	while not pending.is_empty():
 		var step_id: String = pending.pop_front()
@@ -178,16 +181,14 @@ func get_step(step_id: String) -> Dictionary:
 	if not step_id.begins_with("elemento_") or not ELEMENT_TIPS.has(element):
 		return {}
 	var tip: Dictionary = ELEMENT_TIPS[element]
-	var text := "Aperte %d ou clique no icone para usar. %s %s" % [tip["key"], element, tip["effect"]]
+	var text := "Use %d ou o ícone: %s %s." % [tip["key"], ("Água" if element == "Agua" else element), tip["effect"]]
 	var weak_elements := PackedStringArray()
 	for weak_element in String(main_controller.player.element_advantages.get(element, "")).split(","):
 		if weak_element.strip_edges() != "":
 			weak_elements.append(weak_element.strip_edges())
-	if weak_elements.is_empty():
-		text += "."
-	else:
-		text += " e causa dano extra em inimigos de %s." % join_names(weak_elements)
-	return {"title": "Novo elemento: %s" % element, "text": text, "highlight": [step_id]}
+	if not weak_elements.is_empty():
+		text += " Causa dano extra contra %s; confira o símbolo acima de cada inimigo." % join_names(weak_elements)
+	return {"title": "Novo elemento: %s" % ("Água" if element == "Agua" else element), "text": text, "highlight": [step_id]}
 
 # "Fogo", "Fogo e Terra", "Fogo, Terra e Ar".
 func join_names(names: PackedStringArray) -> String:
@@ -200,14 +201,14 @@ func show_step(step_id: String, step: Dictionary) -> void:
 	seen[step_id] = true
 	for feature in step.get("reveal", []):
 		revealed[feature] = true
-	if FEATURES.all(func(feature: String) -> bool: return revealed.get(feature, false)):
-		completed = true
+	completed = FEATURES.all(func(feature: String) -> bool: return revealed.get(feature, false))
 	title_label.text = step.get("title", "")
 	text_label.text = step.get("text", "")
 	primary_button.text = step.get("button", DEFAULT_BUTTON)
 	secondary_button.text = step.get("secondary", "")
 	secondary_button.visible = step.has("secondary")
 	reset_size()
+	call_deferred("layout_interface")
 	was_paused = get_tree().paused
 	get_tree().paused = true
 	visible = true
@@ -256,6 +257,7 @@ func pulse(targets: Array[Control], loops: int) -> void:
 func stop_pulse() -> void:
 	if pulse_tween and pulse_tween.is_valid():
 		pulse_tween.kill()
+	pulse_tween = null
 	for target in pulsing:
 		if is_instance_valid(target):
 			target.scale = Vector2.ONE
@@ -274,6 +276,9 @@ func complete() -> void:
 		seen["elemento_" + element] = true
 
 func reset_state() -> void:
+	# Um reset durante uma dica tambem devolve a pausa que o tutorial assumiu.
+	if visible and is_inside_tree():
+		get_tree().paused = was_paused
 	visible = false
 	stop_pulse()
 	current_step = ""
@@ -281,6 +286,7 @@ func reset_state() -> void:
 	revealed.clear()
 	seen.clear()
 	completed = false
+	was_paused = false
 
 func write_save(progress: ConfigFile) -> void:
 	progress.set_value("tutorial", "completed", completed)
@@ -290,12 +296,41 @@ func write_save(progress: ConfigFile) -> void:
 func read_save(progress: ConfigFile) -> void:
 	reset_state()
 	completed = bool(progress.get_value("tutorial", "completed", false))
-	var saved_revealed: Variant = progress.get_value("tutorial", "revealed", [])
-	if saved_revealed is Array:
-		for feature in saved_revealed:
-			if FEATURES.has(str(feature)):
-				revealed[str(feature)] = true
 	var saved_seen: Variant = progress.get_value("tutorial", "seen", [])
 	if saved_seen is Array:
 		for step_id in saved_seen:
-			seen[str(step_id)] = true
+			if STEPS.has(str(step_id)) or str(step_id).begins_with("elemento_"):
+				seen[str(step_id)] = true
+	if completed:
+		for feature in FEATURES:
+			revealed[feature] = true
+		return
+	# Saves incompletos da revisao anterior podiam revelar toda a HUD na Wave 1.
+	# Reconstrua apenas o que as dicas corretas ja apresentaram, sem liberar tudo
+	# pela simples presenca de "boas_vindas" no save.
+	var highest_wave := maxi(int(progress.get_value("campaign", "current_wave", 0)), int(progress.get_value("campaign", "highest_unlocked_wave", 0)))
+	highest_wave = maxi(highest_wave, int(progress.get_value("campaign", "unlocked_phase_count", 1)) - 1)
+	for step_wave in WAVE_STEPS:
+		if step_wave > highest_wave:
+			seen.erase(WAVE_STEPS[step_wave])
+	for step_id in seen:
+		if not STEPS.has(step_id):
+			continue
+		for feature in STEPS[step_id].get("reveal", []):
+			revealed[feature] = true
+
+# Centralizado pelo tamanho logico do viewport, incluindo janelas maiores que 960x540.
+func layout_interface() -> void:
+	if not is_instance_valid(text_label):
+		return
+	var viewport_size := get_viewport_rect().size
+	var panel_width := minf(520.0, viewport_size.x - 40.0)
+	custom_minimum_size.x = panel_width
+	text_label.custom_minimum_size.x = panel_width - 36.0
+	size.x = panel_width
+	position = (viewport_size - size) / 2.0
+
+func _unhandled_input(event: InputEvent) -> void:
+	if visible and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		close_message()
+		get_viewport().set_input_as_handled()
